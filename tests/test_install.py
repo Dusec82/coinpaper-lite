@@ -4,11 +4,15 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import ROOT, base_env, make_snapshot, paths_for, tempdir, write_cache
+from support import (ROOT, base_env, make_config, make_snapshot, paths_for,
+                     tempdir, write_cache)
 
+from coinpaper_lite import installer
 from coinpaper_lite.adapters import _parse_gvariant
+from coinpaper_lite.config import save
 
 
 class InstallTest(unittest.TestCase):
@@ -35,6 +39,9 @@ class InstallTest(unittest.TestCase):
             ["gsettings", "get", "org.gnome.desktop.background", key],
             env=self.env, capture_output=True, text=True, check=True).stdout.strip()
 
+    def write_config(self, **overrides):
+        save(self.paths, make_config(**overrides))
+
     def test_install_units_only_and_bin_collision(self):
         result = self.run_install()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -48,7 +55,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("0.1.0-alpha.1", version.stdout)
+        self.assertIn("0.1.0-alpha.2", version.stdout)
         service = (self.units / "coinpaper-lite.service").read_text()
         timer = (self.units / "coinpaper-lite.timer").read_text()
         self.assertIn("ExecStart=" + str(launcher) + " apply", service)
@@ -121,6 +128,209 @@ class InstallTest(unittest.TestCase):
         self.assertFalse((self.units / "coinpaper-lite.service").exists())
         self.assertFalse((self.units / "coinpaper-lite.timer").exists())
         self.assertTrue(self.paths.config_file.exists())
+
+    def test_selected_python_launcher_wrapper(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        wrapper = (self.data_dir / "coinpaper-lite").read_text()
+        self.assertTrue(wrapper.startswith("#!/bin/sh\n"))
+        self.assertIn(sys.executable, wrapper)
+        self.assertTrue((self.data_dir / "coinpaper-lite.py").is_file())
+        metadata = json.loads((self.data_dir / "install.json").read_text())
+        self.assertEqual(metadata["python"], sys.executable)
+        self.assertIsNone(metadata["venv"])
+        self.assertFalse(metadata["managed_venv"])
+        self.assertEqual(self.run_installed("--version").returncode, 0)
+
+    def test_auto_config_detects_desktop_and_resolution(self):
+        fake = self.base / "bin"
+        fake.mkdir()
+        xrandr = fake / "xrandr"
+        xrandr.write_text("#!/bin/sh\necho '   1366x768     60.00*+'\n")
+        xrandr.chmod(0o755)
+        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"],
+                   XDG_CURRENT_DESKTOP="X-Cinnamon")
+        result = self.run_install("--auto-config", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(self.paths.config_file.read_text())
+        self.assertEqual((config["width"], config["height"]), (1366, 768))
+        self.assertEqual(config["desktop"], "cinnamon")
+        self.assertNotIn("Environment=XDG_CURRENT_DESKTOP",
+                         (self.units / "coinpaper-lite.service").read_text())
+        config["width"] = 800
+        self.paths.config_file.write_text(json.dumps(config, indent=2) + "\n")
+        again = self.run_install("--auto-config", env=env)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        config = json.loads(self.paths.config_file.read_text())
+        self.assertEqual(config["width"], 800)
+
+    def test_apply_option_sets_first_wallpaper(self):
+        self.write_config(width=640, height=360, scene="Landscape")
+        write_cache(self.paths, make_snapshot(end=1720785600))
+        before = self.gget("picture-uri")
+        env = dict(self.env, HTTP_PROXY="http://127.0.0.1:1",
+                   HTTPS_PROXY="http://127.0.0.1:1", http_proxy="http://127.0.0.1:1",
+                   https_proxy="http://127.0.0.1:1")
+        result = self.run_install("--apply", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Applied first wallpaper", result.stdout)
+        current = self.gget("picture-uri")
+        self.assertIn("current.png", current)
+        self.assertTrue(self.paths.state_dir.joinpath("backup.json").exists())
+        self.assertNotEqual(current, before)
+
+    def test_installed_cli_uninstall(self):
+        self.assertEqual(self.run_install().returncode, 0)
+        self.write_config(width=640, height=360)
+        write_cache(self.paths, make_snapshot(end=1720785600))
+        before = {key: self.gget(key) for key in ("picture-uri", "picture-uri-dark")}
+        applied = self.run_installed("apply", "--offline", "--json")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        removed = self.run_installed("uninstall", "--no-systemctl")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertIn("Removed Coinpaper Lite application", removed.stdout)
+        for key in before:
+            self.assertEqual(_parse_gvariant(self.gget(key)),
+                             _parse_gvariant(before[key]))
+        self.assertFalse(self.data_dir.exists())
+        self.assertFalse((self.bin_dir / "coinpaper-lite").exists())
+
+    def test_uninstall_purge_and_managed_venv(self):
+        for managed in (True, False):
+            base = self.base / ("managed-" + str(managed))
+            base.mkdir()
+            env = base_env(base)
+            paths = paths_for(env)
+            venv = base / "venv"
+            subprocess.run([sys.executable, "-m", "venv", "--system-site-packages",
+                            str(venv)], check=True)
+            if managed:
+                (venv / installer.VENV_MARKER).write_text(json.dumps(
+                    {"managed_by": "coinpaper-lite", "pyside6": "6.12.1"}) + "\n")
+            installed = self.run_install("--venv-dir", str(venv), env=env)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            data = Path(env["XDG_DATA_HOME"]) / "coinpaper-lite"
+            metadata = json.loads((data / "install.json").read_text())
+            self.assertEqual(metadata["managed_venv"], managed)
+            self.assertEqual(metadata["venv"], str(venv))
+            wrapper = (data / "coinpaper-lite").read_text()
+            self.assertIn(str(venv / "bin/python3"), wrapper)
+            version = subprocess.run([str(Path(env["HOME"]) / ".local/bin/coinpaper-lite"),
+                                      "--version"], env=env, capture_output=True, text=True)
+            self.assertEqual(version.returncode, 0, version.stderr)
+            paths.cache_dir.mkdir(parents=True, exist_ok=True)
+            paths.cache_dir.joinpath("btc.json").write_text("{}")
+            removed = self.run_install("--uninstall", "--no-systemctl", "--purge", env=env)
+            self.assertEqual(removed.returncode, 0, removed.stderr)
+            self.assertFalse(data.exists())
+            self.assertFalse(paths.config_dir.exists())
+            self.assertFalse(paths.state_dir.exists())
+            self.assertFalse(paths.cache_dir.exists())
+            if managed:
+                self.assertFalse(venv.exists())
+                self.assertIn("Removed installer-managed virtualenv", removed.stdout)
+            else:
+                self.assertTrue(venv.exists())
+
+    def test_keep_venv_option(self):
+        venv = self.base / "venv"
+        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages",
+                        str(venv)], check=True)
+        (venv / installer.VENV_MARKER).write_text(json.dumps(
+            {"managed_by": "coinpaper-lite", "pyside6": "6.12.1"}) + "\n")
+        installed = self.run_install("--venv-dir", str(venv))
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        removed = self.run_install("--uninstall", "--no-systemctl", "--keep-venv")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertTrue(venv.exists())
+        self.assertIn("Kept virtualenv", removed.stdout)
+
+    def test_venv_creation_failure_message(self):
+        class Failed:
+            returncode = 1
+            stdout = ""
+            stderr = "ensurepip is not available"
+
+        with patch.object(installer.subprocess, "run", return_value=Failed()):
+            with self.assertRaises(installer.InstallError) as raised:
+                installer.setup_venv(self.env, self.base / "newvenv",
+                                     output=lambda message: None)
+        self.assertIn("python3-venv", str(raised.exception))
+
+    def test_auto_select_creates_venv_when_system_python_lacks_pyside(self):
+        fake_python = Path("/tmp/fake-venv/bin/python3")
+        fake_venv = Path("/tmp/fake-venv")
+        with patch.object(installer, "probe_python",
+                          return_value=(False, None, None, "no PySide6")):
+            with patch.object(installer, "default_venv", return_value=fake_venv):
+                with patch.object(installer, "setup_venv",
+                                  return_value=(fake_python, True)) as setup:
+                    path, venv, managed = installer.select_python(
+                        self.env, output=lambda message: None)
+        self.assertEqual(path, str(fake_python))
+        self.assertEqual(venv, str(fake_venv))
+        self.assertTrue(managed)
+        setup.assert_called_once()
+
+    def test_setup_venv_creates_marker_and_installs_pyside(self):
+        venv = self.base / "freshvenv"
+        real_run = subprocess.run
+        calls = []
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            calls.append(args)
+            if "-m" in args and "venv" in args:
+                python = venv / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            if "pip" in args:
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer, "probe_python",
+                          side_effect=[(False, None, None, "missing"),
+                                       (True, "6.12.1", "6.12.1", None)]):
+            with patch.object(installer.subprocess, "run", side_effect=fake_run):
+                python, managed = installer.setup_venv(
+                    self.env, venv, output=lambda message: None)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        marker = json.loads((venv / installer.VENV_MARKER).read_text())
+        self.assertEqual(marker["managed_by"], "coinpaper-lite")
+        self.assertTrue(any("PySide6==6.12.1" in " ".join(command) for command in calls))
+
+    def test_shell_install_and_uninstall(self):
+        fake = self.base / "bin"
+        fake.mkdir()
+        log = self.base / "systemctl.log"
+        systemctl = fake / "systemctl"
+        systemctl.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(log) + "\"\n")
+        systemctl.chmod(0o755)
+        xrandr = fake / "xrandr"
+        xrandr.write_text("#!/bin/sh\necho '   640x360     60.00*+'\n")
+        xrandr.chmod(0o755)
+        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"],
+                   HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1",
+                   http_proxy="http://127.0.0.1:1", https_proxy="http://127.0.0.1:1")
+        write_cache(self.paths, make_snapshot(end=1720785600))
+        before = self.gget("picture-uri")
+        result = subprocess.run([str(ROOT / "install.sh")], env=env,
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = json.loads(self.paths.config_file.read_text())
+        self.assertEqual((config["width"], config["height"]), (640, 360))
+        self.assertIn("current.png", self.gget("picture-uri"))
+        self.assertIn("--user enable --now coinpaper-lite.timer", log.read_text())
+        removed = subprocess.run([str(ROOT / "uninstall.sh"), "--no-systemctl", "--purge"],
+                                 env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertEqual(self.gget("picture-uri"), before)
+        self.assertFalse(self.data_dir.exists())
+        self.assertFalse(self.paths.config_dir.exists())
 
 
 if __name__ == "__main__":

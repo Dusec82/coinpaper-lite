@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.1
+# Coinpaper Lite · 0.1.0-alpha.2
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -22,34 +22,66 @@ Live sessions of all five desktops still need manual verification; see
 - LXQt: `pcmanfm-qt` and a running LXQt session for live wallpaper updates.
 - systemd user units for automatic refreshes. `coinpaper-lite apply` can also
   be called from cron or any other scheduler.
+- The installer can create a user virtualenv and install PySide6 6.12.1
+  without touching system packages. `python3-venv` must be available.
 - No separate core installation is needed; the pinned core is bundled.
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.1.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.2.zip` and run as your desktop user:
 
 ```sh
-python3 install.py
-coinpaper-lite init --scene Landscape --symbol BTC --period 24H \
-  --city Moscow --width 1920 --height 1080 --interval 5
-coinpaper-lite apply
-systemctl --user daemon-reload
-systemctl --user enable --now coinpaper-lite.timer
+./install.sh
 ```
 
-`install.py` copies the application to `$XDG_DATA_HOME/coinpaper-lite`
-(default `~/.local/share/coinpaper-lite`), links `~/.local/bin/coinpaper-lite`,
-writes a default configuration if none exists, and creates
-`coinpaper-lite.service` and `coinpaper-lite.timer` in
-`$XDG_CONFIG_HOME/systemd/user`. Pass `--enable` to enable the timer during
-installation. The first `apply` saves the current wallpaper before replacing
-it.
+`install.sh` is the one-command installer. It uses the current Python when it
+already imports PySide6; otherwise it creates
+`$XDG_DATA_HOME/coinpaper-lite-venv` and installs PySide6 6.12.1 there. It
+then copies the application to `$XDG_DATA_HOME/coinpaper-lite` (default
+`~/.local/share/coinpaper-lite`), links `~/.local/bin/coinpaper-lite`, creates
+a configuration with the detected desktop and `xrandr` resolution when none
+exists, renders and applies the first wallpaper (saving the backup first), and
+enables `coinpaper-lite.timer`.
+
+The lower-level `python3 install.py` supports the same steps through options:
+`--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
+`--python PATH`, and `--force`. It writes `coinpaper-lite.service` and
+`coinpaper-lite.timer` to `$XDG_CONFIG_HOME/systemd/user`. Customize the scene,
+asset, range, city or interval with `coinpaper-lite init --scene Landscape
+--symbol BTC --period 24H --city Moscow --width 1920 --height 1080
+--interval 5`.
 
 To change the interval, edit `~/.config/coinpaper-lite/config.json` and run
 `python3 install.py --units-only`, then `systemctl --user daemon-reload` and
 `systemctl --user restart coinpaper-lite.timer`. To update Lite, extract the
-new archive and run `python3 install.py` again; the configuration and saved
-wallpaper backup are preserved.
+new archive and run `./install.sh` or `python3 install.py` again; the
+configuration, saved wallpaper backup and virtualenv are preserved.
+
+## Automatic installation and risks
+
+`./uninstall.sh` or `coinpaper-lite uninstall` restores the wallpaper saved
+before the first apply, disables and removes the user timer and units, removes
+the application and link, and deletes the installer-managed virtualenv.
+`--keep-venv` preserves it; `--purge` also removes configuration, state and
+quote cache.
+
+The scripts never call `sudo` and do not modify system packages, root files or
+system units. They write only below the user's home/XDG directories, the user
+systemd directory and the desktop's wallpaper settings. If `python3-venv` is
+missing, installation stops with the `sudo apt install python3-venv` hint.
+Network access is needed only to install the pinned PySide6 wheel into the
+virtualenv (typically several hundred MiB of disk space); an existing system
+PySide6 or `--python` avoids the download.
+
+Main risks and safeguards: the first apply changes the desktop wallpaper, but
+the previous value is saved in `backup.json` and restored by `restore` or
+uninstall; if restoring fails, uninstall stops and keeps the application and
+backup. The installer refuses to overwrite an unrelated
+`~/.local/bin/coinpaper-lite` unless `--force` is used, and removes a
+virtualenv only when it contains the installer's marker. The timer runs as a
+short user process every interval (about 0.2–1% of one core on average and
+around 170–180 MiB peak RSS during a cycle, Aurora heavier); it does not stay
+resident between runs. One image is applied to all monitors.
 
 ## Commands
 
@@ -62,6 +94,7 @@ wallpaper backup are preserved.
 | `status [--json]` | Show configuration, detected desktop, backup, last frame and cache files. |
 | `stats [--json]` | Summarize cycle timings, CPU, peak RSS and estimated average CPU. |
 | `units [--launcher PATH]` | Write the systemd user service and timer from the configuration. |
+| `uninstall [--keep-venv] [--purge]` | Restore the wallpaper and remove the installed application. |
 
 Cycle options can only be changed through `init --force` or by editing
 `config.json`. Valid scenes are Aurora, Landscape, Zen, Terminal and
@@ -117,11 +150,13 @@ coinpaper-lite restore
 python3 install.py --uninstall
 ```
 
-`install.py --uninstall` also restores the previous wallpaper when a backup
-exists, disables the timer when systemctl is available, and removes the
-installed application, link and unit files. Configuration, cache and
-measurements stay in place. If restoring fails, the application files are
-kept so the backup is not lost. `--no-systemctl` skips systemctl calls.
+`uninstall.sh`, `python3 install.py --uninstall` and `coinpaper-lite uninstall`
+all restore the previous wallpaper when a backup exists, disable the timer
+when systemctl is available, and remove the installed application, link, unit
+files and installer-managed virtualenv. Configuration, cache and measurements
+stay in place unless `--purge` is passed. If restoring fails, the application
+files are kept so the backup is not lost. `--no-systemctl` skips systemctl
+calls and `--keep-venv` keeps the virtualenv.
 
 ## Limits and testing
 

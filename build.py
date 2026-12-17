@@ -18,6 +18,8 @@ def package_files():
     yield ROOT / "README.md", "README.md"
     yield ROOT / "README.ru.md", "README.ru.md"
     yield ROOT / "install.py", "install.py"
+    yield ROOT / "install.sh", "install.sh"
+    yield ROOT / "uninstall.sh", "uninstall.sh"
     yield ROOT / "coinpaper-lite", "coinpaper-lite"
     for path in sorted(root.rglob("*")):
         if path.is_dir() or "__pycache__" in path.parts or path.suffix == ".pyc":
@@ -43,7 +45,8 @@ def build():
         if name.startswith("/") or ".." in Path(name).parts:
             raise ValueError("unsafe archive path: " + name)
         entries.append((name, path.read_bytes()))
-    expected = {"LICENSE", "README.md", "README.ru.md", "install.py", "coinpaper-lite",
+    expected = {"LICENSE", "README.md", "README.ru.md", "install.py",
+                "install.sh", "uninstall.sh", "coinpaper-lite",
                 "coinpaper_lite/__init__.py", "coinpaper_lite/wallpaper.qml"}
     expected.update("coinpaper_lite/core/" + name for name in files + ["origin.json"])
     names = {name for name, _ in entries}
@@ -54,7 +57,8 @@ def build():
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, data in entries:
             item = zipfile.ZipInfo(name)
-            executable = name == "coinpaper-lite" or name.endswith("/build.sh")
+            executable = (name in ("coinpaper-lite", "install.py", "install.sh", "uninstall.sh")
+                          or name.endswith("/build.sh"))
             item.external_attr = (stat.S_IFREG | (0o755 if executable else 0o644)) << 16
             archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED)
     return out

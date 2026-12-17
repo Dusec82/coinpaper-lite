@@ -155,6 +155,16 @@ def command_units(args):
     return 0
 
 
+def command_uninstall(args):
+    from .installer import InstallError, uninstall
+    try:
+        return uninstall(os.environ, keep_venv=args.keep_venv, purge=args.purge,
+                         no_systemctl=args.no_systemctl)
+    except (InstallError, ConfigError, AdapterError, OSError) as error:
+        print("coinpaper-lite: error: " + str(error), file=sys.stderr)
+        return 1
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="coinpaper-lite", description=__doc__)
     parser.add_argument("--version", action="version", version="coinpaper-lite " + __version__)
@@ -201,6 +211,16 @@ def build_parser():
     units_cmd.add_argument("--launcher", help="path recorded in ExecStart")
     units_cmd.add_argument("--json", action="store_true")
     units_cmd.set_defaults(handler=command_units)
+
+    uninstall_cmd = sub.add_parser(
+        "uninstall", help="restore the wallpaper and remove the installed application")
+    uninstall_cmd.add_argument("--keep-venv", action="store_true",
+                               help="keep the installer-managed virtualenv")
+    uninstall_cmd.add_argument("--purge", action="store_true",
+                               help="also remove config, measurements and quote cache")
+    uninstall_cmd.add_argument("--no-systemctl", action="store_true",
+                               help="skip systemctl calls")
+    uninstall_cmd.set_defaults(handler=command_uninstall)
     return parser
 
 
