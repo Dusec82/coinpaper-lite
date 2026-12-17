@@ -1,0 +1,297 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from support import base_env, environ, make_schemas, tempdir
+
+from coinpaper_lite.adapters import (AdapterError, GSettingsAdapter, LxqtAdapter,
+                                     XfceAdapter, _parse_gvariant, _quote_gvariant,
+                                     adapter_for, backup_record, detect_desktop)
+
+
+def gget(schema, key):
+    return subprocess.run(["gsettings", "get", schema, key], env=os.environ,
+                          capture_output=True, text=True, check=True).stdout.strip()
+
+
+def gset(schema, key, value):
+    subprocess.run(["gsettings", "set", schema, key, value], env=os.environ, check=True)
+
+
+class GSettingsAdapterTest(unittest.TestCase):
+    def test_real_gnome_schema(self):
+        base = tempdir(self)
+        env = base_env(base)
+        env.pop("GSETTINGS_SCHEMA_DIR", None)
+        image = base / "my wallpaper's frame.png"
+        image.write_bytes(b"png")
+        with environ(env):
+            adapter = adapter_for("auto")  # GNOME in the test environment
+            self.assertEqual(adapter.name, "gnome")
+            keys = dict(adapter._keys())
+            self.assertIn("picture-uri", keys)
+            self.assertIn("picture-uri-dark", keys)
+            before = adapter.capture_backup()
+            self.assertEqual(set(before["values"]), set(keys))
+            adapter.apply(image)
+            self.assertEqual(_parse_gvariant(gget(adapter.schema, "picture-uri")),
+                             image.resolve().as_uri())
+            self.assertEqual(_parse_gvariant(gget(adapter.schema, "picture-uri-dark")),
+                             image.resolve().as_uri())
+            adapter.restore(before)
+            for key in keys:
+                self.assertEqual(_parse_gvariant(gget(adapter.schema, key)),
+                                 _parse_gvariant(before["values"][key]))
+
+    def test_cinnamon_and_mate_schemas(self):
+        base = tempdir(self)
+        schemas = make_schemas(base, gnome=False)
+        env = base_env(base, GSETTINGS_SCHEMA_DIR=(
+            str(schemas) + ":/usr/share/glib-2.0/schemas"))
+        image = base / "frame #1.png"
+        image.write_bytes(b"png")
+        with environ(env):
+            gset("org.cinnamon.desktop.background", "picture-uri", "'file:///old/c.png'")
+            cinnamon = GSettingsAdapter("cinnamon")
+            backup = cinnamon.capture_backup()
+            cinnamon.apply(image)
+            self.assertEqual(_parse_gvariant(gget(cinnamon.schema, "picture-uri")),
+                             image.resolve().as_uri())
+            cinnamon.restore(backup)
+            self.assertEqual(_parse_gvariant(gget(cinnamon.schema, "picture-uri")),
+                             "file:///old/c.png")
+            mate = GSettingsAdapter("mate")
+            gset("org.mate.background", "picture-filename",
+                 _quote_gvariant("/old/wall paper's.png"))
+            backup = mate.capture_backup()
+            mate.apply(image)
+            self.assertEqual(_parse_gvariant(gget(mate.schema, "picture-filename")),
+                             str(image.resolve()))
+            mate.restore(backup)
+            self.assertEqual(_parse_gvariant(gget(mate.schema, "picture-filename")),
+                             "/old/wall paper's.png")
+
+    def test_gvariant_roundtrip(self):
+        for value in ("/tmp/a.png", "/tmp/it's a\\path", "file:///tmp/a%20b.png"):
+            self.assertEqual(_parse_gvariant(_quote_gvariant(value)), value)
+        with self.assertRaises(AdapterError):
+            _parse_gvariant("not quoted")
+
+    def test_missing_schema(self):
+        base = tempdir(self)
+        env = base_env(base)
+        with environ(env):
+            adapter = GSettingsAdapter("gnome")
+            adapter.schema = "org.example.missing"
+            with self.assertRaises(AdapterError):
+                adapter.capture_backup()
+
+
+class XfceAdapterTest(unittest.TestCase):
+    SCRIPT = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+state = Path(os.environ["FAKE_XFCONF_STATE"])
+data = json.loads(state.read_text()) if state.exists() else {"props": {}}
+props = data["props"]
+args = sys.argv[1:]
+channel = prop = typ = value = None
+remove = list_ = False
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "-c":
+        channel = args[i+1]; i += 2
+    elif a == "-p":
+        prop = args[i+1]; i += 2
+    elif a == "-t":
+        typ = args[i+1]; i += 2
+    elif a == "-s":
+        value = args[i+1]; i += 2
+    elif a == "-l":
+        list_ = True; i += 1
+    elif a == "-r":
+        remove = True; i += 1
+    else:
+        sys.exit(2)
+if channel != "xfce4-desktop":
+    sys.exit(2)
+if list_:
+    print("\\n".join(props.keys()))
+    sys.exit(0)
+if remove:
+    props.pop(prop, None)
+elif typ is not None and value is not None:
+    props[prop] = {"type": typ, "value": int(value) if typ == "int" else value}
+elif prop is not None:
+    if prop not in props:
+        sys.exit(1)
+    print(props[prop]["value"])
+else:
+    sys.exit(2)
+state.write_text(json.dumps(data))
+"""
+
+    def setUp(self):
+        self.base = tempdir(self)
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        script = self.bin / "xfconf-query"
+        script.write_text(self.SCRIPT)
+        script.chmod(0o755)
+        self.state = self.base / "state.json"
+        self.env = base_env(self.base, PATH=str(self.bin) + ":" + os.environ["PATH"],
+                            FAKE_XFCONF_STATE=str(self.state))
+
+    def props(self):
+        return json.loads(self.state.read_text())["props"]
+
+    def write_props(self, props):
+        self.state.write_text(json.dumps({"props": props}))
+
+    def test_apply_restore_multiple_backdrops(self):
+        first = "/backdrop/screen0/monitor0/workspace0/last-image"
+        style = "/backdrop/screen0/monitor0/workspace0/image-style"
+        second = "/backdrop/screen0/monitor1/workspace0/last-image"
+        self.write_props({
+            first: {"type": "string", "value": "/old/a.png"},
+            style: {"type": "int", "value": 4},
+            second: {"type": "string", "value": "/old/b.png"},
+        })
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = adapter_for("xfce")
+            backup = adapter.capture_backup()
+            record = backup_record(adapter)
+            self.assertEqual(record["desktop"], "xfce")
+            self.assertEqual(len(backup["entries"]), 2)
+            adapter.apply(image)
+            after = self.props()
+            for prop in (first, second):
+                self.assertEqual(after[prop]["value"], str(image.resolve()))
+                self.assertEqual(after[prop.replace("last-image", "image-style")],
+                                 {"type": "int", "value": 5})
+            adapter.restore(record["state"])
+            restored = self.props()
+            self.assertEqual(restored[first]["value"], "/old/a.png")
+            self.assertEqual(restored[style], {"type": "int", "value": 4})
+            self.assertEqual(restored[second]["value"], "/old/b.png")
+            self.assertNotIn(second.replace("last-image", "image-style"), restored)
+
+    def test_no_backdrop_properties(self):
+        self.write_props({})
+        with environ(self.env):
+            with self.assertRaises(AdapterError):
+                adapter_for("xfce").apply(self.base / "new.png")
+
+    def test_missing_command(self):
+        self.env["PATH"] = str(self.base / "empty")
+        (self.base / "empty").mkdir()
+        with environ(self.env):
+            with self.assertRaises(AdapterError):
+                adapter_for("xfce").capture_backup()
+
+
+class LxqtAdapterTest(unittest.TestCase):
+    SCRIPT = """#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+arg = sys.argv[1]
+if not arg.startswith("--set-wallpaper="):
+    sys.exit(2)
+wallpaper = arg.split("=", 1)[1]
+log = Path(os.environ["FAKE_PCMANFM_LOG"])
+with log.open("a") as stream:
+    stream.write(wallpaper + "\\n")
+config = Path(os.environ["XDG_CONFIG_HOME"]) / "pcmanfm-qt/lxqt/settings.conf"
+config.parent.mkdir(parents=True, exist_ok=True)
+config.write_text("[Desktop]\\nwallpaper=" + wallpaper + "\\nWallpaperMode=zoom\\n")
+"""
+
+    def setUp(self):
+        self.base = tempdir(self)
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        script = self.bin / "pcmanfm-qt"
+        script.write_text(self.SCRIPT)
+        script.chmod(0o755)
+        self.log = self.base / "pcmanfm.log"
+        self.env = base_env(self.base, XDG_CURRENT_DESKTOP="LXQt",
+                            PATH=str(self.bin) + ":" + os.environ["PATH"],
+                            FAKE_PCMANFM_LOG=str(self.log))
+        self.config = Path(self.env["XDG_CONFIG_HOME"]) / "pcmanfm-qt/lxqt/settings.conf"
+
+    def test_backup_apply_restore(self):
+        original = b"[Desktop]\nwallpaper=/old/original.png\nWallpaperMode=centered\n" \
+                   b"[Extra]\nkeep=yes\n"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(original)
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = adapter_for("auto")
+            self.assertEqual(adapter.name, "lxqt")
+            backup = adapter.capture_backup()
+            self.assertEqual(backup["wallpaper"], "/old/original.png")
+            adapter.apply(image)
+            self.assertIn("wallpaper=" + str(image.resolve()), self.config.read_text())
+            adapter.restore(backup)
+            self.assertEqual(self.config.read_bytes(), original)
+            self.assertEqual(self.log.read_text().splitlines(),
+                             [str(image.resolve()), "/old/original.png"])
+
+    def test_restore_absent_config(self):
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            self.assertFalse(backup["exists"])
+            adapter.apply(image)
+            self.assertTrue(self.config.exists())
+            adapter.restore(backup)
+            self.assertFalse(self.config.exists())
+
+    def test_missing_command(self):
+        self.env["PATH"] = str(self.base / "empty")
+        (self.base / "empty").mkdir()
+        with environ(self.env):
+            with self.assertRaises(AdapterError):
+                LxqtAdapter(self.env).apply(self.base / "new.png")
+
+    def test_restore_without_command_restores_file(self):
+        original = b"[Desktop]\nwallpaper=/old/original.png\n"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(original)
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            env = dict(self.env, PATH=str(self.base / "empty"))
+            (self.base / "empty").mkdir()
+            with environ(env):
+                adapter.restore(backup)
+            self.assertEqual(self.config.read_bytes(), original)
+
+
+class DetectionTest(unittest.TestCase):
+    def test_detection(self):
+        self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}), "gnome")
+        self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "X-Cinnamon"}), "cinnamon")
+        self.assertEqual(detect_desktop({"DESKTOP_SESSION": "mate"}), "mate")
+        self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "XFCE"}), "xfce")
+        self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "LXQt"}), "lxqt")
+        with self.assertRaises(AdapterError):
+            detect_desktop({})
+        with self.assertRaises(AdapterError):
+            detect_desktop({"XDG_CURRENT_DESKTOP": "KDE"})
+        with self.assertRaises(AdapterError):
+            adapter_for("unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

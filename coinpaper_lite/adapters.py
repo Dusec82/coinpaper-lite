@@ -1,0 +1,298 @@
+"""Desktop wallpaper adapters with explicit backup and restore."""
+import base64
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+from .config import xdg_dir
+from .util import atomic_write
+
+
+class AdapterError(RuntimeError):
+    pass
+
+
+def _run(command, *, check=True):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except FileNotFoundError:
+        raise AdapterError(f"{command[0]} is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise AdapterError(f"{command[0]} timed out") from None
+    except OSError as error:
+        raise AdapterError(f"{command[0]} failed: {error}") from None
+    if check and result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        if detail:
+            detail = ": " + detail.splitlines()[-1]
+        raise AdapterError(f"{command[0]} exited with {result.returncode}{detail}")
+    return result
+
+
+def _quote_gvariant(value):
+    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def _parse_gvariant(raw):
+    raw = raw.strip()
+    if len(raw) < 2 or raw[0] not in "'\"" or raw[-1] != raw[0]:
+        raise AdapterError("unexpected gsettings value: " + raw)
+    quote = raw[0]
+    escapes = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v",
+               "a": "\a", "\\": "\\", "'": "'", '"': '"'}
+    out = []
+    body = raw[1:-1]
+    i = 0
+    while i < len(body):
+        char = body[i]
+        if char != "\\":
+            if char == quote:
+                raise AdapterError("unexpected quote in gsettings value")
+            out.append(char)
+            i += 1
+            continue
+        if i + 1 >= len(body):
+            raise AdapterError("unterminated escape in gsettings value")
+        out.append(escapes.get(body[i + 1], body[i + 1]))
+        i += 2
+    return "".join(out)
+
+
+def detect_desktop(env=None):
+    env = os.environ if env is None else env
+    tokens = set()
+    for key in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"):
+        text = env.get(key) or ""
+        for token in re.split(r"[:;\s]+", text.strip().lower()):
+            if token:
+                tokens.add(token)
+    if not tokens:
+        raise AdapterError("could not detect desktop; set 'desktop' in the configuration")
+    if tokens & {"cinnamon", "x-cinnamon"}:
+        return "cinnamon"
+    if "mate" in tokens or any(token.startswith("mate") for token in tokens):
+        return "mate"
+    if any(token in {"xfce", "xfce4", "xfce-session"} for token in tokens):
+        return "xfce"
+    if "lxqt" in tokens or any(token.startswith("lxqt") for token in tokens):
+        return "lxqt"
+    if tokens & {"gnome", "gnome-shell", "gnome-xorg", "gnome-wayland", "ubuntu", "unity"}:
+        return "gnome"
+    raise AdapterError("unsupported desktop: " + ", ".join(sorted(tokens)) +
+                       " (supported: gnome, cinnamon, mate, xfce, lxqt)")
+
+
+class GSettingsAdapter:
+    """Shared gsettings backend for GNOME, Cinnamon and MATE."""
+    SETTINGS = {
+        "gnome": ("org.gnome.desktop.background", (("picture-uri", True, True),
+                                                   ("picture-uri-dark", True, False))),
+        "cinnamon": ("org.cinnamon.desktop.background", (("picture-uri", True, True),)),
+        "mate": ("org.mate.background", (("picture-filename", False, True),)),
+    }
+
+    def __init__(self, name):
+        self.name = name
+        self.schema, self.definition = self.SETTINGS[name]
+
+    def _keys(self):
+        result = _run(["gsettings", "list-keys", self.schema])
+        present = set(result.stdout.split())
+        keys = []
+        for key, is_uri, required in self.definition:
+            if key in present:
+                keys.append((key, is_uri))
+            elif required:
+                raise AdapterError(f"gsettings schema {self.schema} has no {key}")
+        return keys
+
+    def _get(self, key):
+        return _run(["gsettings", "get", self.schema, key]).stdout.strip()
+
+    def _set(self, key, literal):
+        _run(["gsettings", "set", self.schema, key, literal])
+
+    def capture_backup(self):
+        keys = self._keys()
+        values = {key: self._get(key) for key, _ in keys}
+        return {"schema": self.schema, "keys": [[key, uri] for key, uri in keys],
+                "values": values}
+
+    def apply(self, image):
+        keys = self._keys()
+        target = Path(image).resolve()
+        for key, is_uri in keys:
+            value = target.as_uri() if is_uri else str(target)
+            self._set(key, _quote_gvariant(value))
+            if _parse_gvariant(self._get(key)) != value:
+                raise AdapterError(f"gsettings did not keep {key}")
+
+    def restore(self, state):
+        if state.get("schema") != self.schema:
+            raise AdapterError("backup schema does not match " + self.schema)
+        values = state.get("values")
+        if not isinstance(values, dict) or not values:
+            raise AdapterError("backup has no saved wallpaper values")
+        keys = state.get("keys")
+        if not isinstance(keys, list):
+            keys = [[key, is_uri] for key, is_uri, _ in self.definition]
+        for key, _ in keys:
+            if key not in values:
+                raise AdapterError("backup is missing value for " + key)
+            self._set(key, values[key])
+            if _parse_gvariant(self._get(key)) != _parse_gvariant(values[key]):
+                raise AdapterError(f"gsettings did not restore {key}")
+
+
+class XfceAdapter:
+    """Apply one image to every XFCE backdrop property."""
+    CHANNEL = "xfce4-desktop"
+    STYLE_ZOOMED = 5
+
+    def __init__(self):
+        self.name = "xfce"
+
+    def _properties(self):
+        result = _run(["xfconf-query", "-c", self.CHANNEL, "-l"])
+        return sorted(line.strip() for line in result.stdout.splitlines() if line.strip())
+
+    def _get(self, prop):
+        return _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop]).stdout.rstrip("\r\n")
+
+    def _set(self, prop, kind, value):
+        _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop, "-t", kind,
+              "-s", str(value)])
+
+    def _remove(self, prop):
+        _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop, "-r"])
+
+    @staticmethod
+    def _last_images(properties):
+        return [prop for prop in properties
+                if prop.startswith("/backdrop/") and prop.endswith("/last-image")]
+
+    @staticmethod
+    def _style_property(prop):
+        return prop[:-len("last-image")] + "image-style"
+
+    def capture_backup(self):
+        properties = self._properties()
+        last_images = self._last_images(properties)
+        if not last_images:
+            raise AdapterError("XFCE has no /backdrop properties to change")
+        entries = []
+        for prop in last_images:
+            style = self._style_property(prop)
+            entries.append({
+                "property": prop,
+                "value": self._get(prop),
+                "style_property": style,
+                "style": self._get(style) if style in properties else None,
+            })
+        return {"entries": entries}
+
+    def apply(self, image):
+        properties = self._properties()
+        last_images = self._last_images(properties)
+        if not last_images:
+            raise AdapterError("XFCE has no /backdrop properties to change")
+        image = str(Path(image).resolve())
+        for prop in last_images:
+            self._set(prop, "string", image)
+            self._set(self._style_property(prop), "int", self.STYLE_ZOOMED)
+
+    def restore(self, state):
+        entries = state.get("entries")
+        if not isinstance(entries, list) or not entries:
+            raise AdapterError("backup has no XFCE backdrop values")
+        properties = set(self._properties())
+        for entry in entries:
+            prop = entry["property"]
+            self._set(prop, "string", entry["value"])
+            style = entry["style_property"]
+            if entry.get("style") is None:
+                if style in properties:
+                    self._remove(style)
+            else:
+                self._set(style, "int", int(entry["style"]))
+        current = set(self._properties())
+        for entry in entries:
+            if self._get(entry["property"]) != entry["value"]:
+                raise AdapterError("XFCE did not restore " + entry["property"])
+            if entry.get("style") is None:
+                if entry["style_property"] in current:
+                    raise AdapterError("XFCE did not remove " + entry["style_property"])
+            elif self._get(entry["style_property"]) != str(int(entry["style"])):
+                raise AdapterError("XFCE did not restore " + entry["style_property"])
+
+
+class LxqtAdapter:
+    """Use pcmanfm-qt to set the wallpaper and snapshot its settings file."""
+    def __init__(self, env=None):
+        self.name = "lxqt"
+        self.config_file = xdg_dir(env, "XDG_CONFIG_HOME", ".config") / "pcmanfm-qt/lxqt/settings.conf"
+
+    @staticmethod
+    def _wallpaper_from(content):
+        text = content.decode("utf-8", "replace")
+        match = re.search(r"(?m)^\s*wallpaper\s*=\s*(.*)$", text)
+        if not match:
+            return None
+        value = match.group(1).strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        return value or None
+
+    def capture_backup(self):
+        if self.config_file.is_file():
+            content = self.config_file.read_bytes()
+            return {
+                "exists": True,
+                "content": base64.b64encode(content).decode("ascii"),
+                "wallpaper": self._wallpaper_from(content),
+            }
+        if self.config_file.exists():
+            raise AdapterError("LXQt wallpaper settings path is not a regular file")
+        return {"exists": False, "content": None, "wallpaper": None}
+
+    def apply(self, image):
+        _run(["pcmanfm-qt", "--set-wallpaper=" + str(Path(image).resolve())])
+
+    def restore(self, state):
+        if state.get("exists"):
+            content = base64.b64decode(state["content"])
+            atomic_write(self.config_file, content, mode=0o644)
+            wallpaper = state.get("wallpaper")
+            if wallpaper:
+                try:
+                    _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper], check=False)
+                except AdapterError:
+                    # The settings snapshot still restores the wallpaper.
+                    pass
+                # The snapshot keeps every unrelated LXQt setting unchanged.
+                atomic_write(self.config_file, content, mode=0o644)
+            if self.config_file.read_bytes() != content:
+                raise AdapterError("LXQt settings were not restored")
+        else:
+            self.config_file.unlink(missing_ok=True)
+            if self.config_file.exists():
+                raise AdapterError("LXQt settings file could not be removed")
+
+
+def adapter_for(desktop, env=None):
+    env = os.environ if env is None else env
+    name = detect_desktop(env) if desktop == "auto" else desktop
+    if name in GSettingsAdapter.SETTINGS:
+        return GSettingsAdapter(name)
+    if name == "xfce":
+        return XfceAdapter()
+    if name == "lxqt":
+        return LxqtAdapter(env)
+    raise AdapterError("unsupported desktop: " + str(name))
+
+
+def backup_record(adapter):
+    return {"version": 1, "desktop": adapter.name, "captured_at": int(time.time()),
+            "state": adapter.capture_backup()}
