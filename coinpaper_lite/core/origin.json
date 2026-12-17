@@ -1,0 +1,33 @@
+{
+  "tag": "v0.1.0-alpha.2",
+  "commit": "9595b654d597da2b0e60ff5ae3f008b06c6c9796",
+  "files": {
+    "Aurora.qml": "46d6b7ee1e85dc389458065f4a6cf6936b06cf64803ea242b508049c69985d9d",
+    "Chart.qml": "018946bde8f978a77fd93320c1a34a4cc99402a5236d6a7fee34540497e36a87",
+    "Colors.js": "2108b70aaf75386381dc0e29a123d747adc414148ee1971298f8528051bb6998",
+    "Draft.js": "eca99c90e429465e70e2a7c562b59af093d0f148a39afa9b4618b4054c2490ee",
+    "FeedState.qml": "74a7f875e03b12c1b3fdde4cd173c6dceefa1b7e22e5e401d4812d04b7e75299",
+    "LICENSE": "ed74e4b2b52901feb748b9da4240bc3b61b33d50e1a37901c71120a1fd036ef4",
+    "Landscape.js": "0ec02553b0877855ce05ce73972e3dd256c70bb0032bd84e6ee31eb49716af34",
+    "LandscapeLayers.qml": "e2558a04671d4fce907c35348999724794b7f258e01843653798de26a122de1e",
+    "Market.js": "9c33fbe6fb67865b1577a7276efee87f6184b95c8ec4c99ea3e4f34a1865a9ab",
+    "ORIGIN.md": "1095c596e599c859a9240b38945460777cdfd99bc80349c8a0ce65f3fd6dbddf",
+    "SceneSelection.qml": "789974a05d50987586cc81cfda0e876873ae0d668b03a07d262353224c838881",
+    "Seasons.js": "0a95bc8c4c769dfe8386cc37edd3dc9944b6fc2df445235fec618583304ca3b0",
+    "Sky.js": "5fb7d0b77b04894c7c86fac403511ceca7574e649c6251ff8a9c6c19267df4c6",
+    "Stage.qml": "bc73905921f677812d62f38083aea137e66a936ad981478e3f5a5699c9aeeb60",
+    "assets.json": "05a4f41f1b04ab7fdc6e7b1e6be83e5f601efa51d8a2fa43e63faf44c2465b47",
+    "aurora.frag": "999ef048c79c91cb8b017ee61d16426052fd1bbe69e507265ae44a8cf1852fdb",
+    "aurora.frag.qsb": "40710b93d5a2f98dd8b6e09baffcf8f8903920d62a46fecc5794bfb573617fd3",
+    "build.sh": "fd77e2e1629a0067f593bb106b0520c2664f146b61854e037be45b6563685c38",
+    "curtains.frag": "1605b607a80a446babb898d358e8f0b36eb46b695a8bed778bc71a7e95a4b6fd",
+    "curtains.frag.qsb": "cd1f340c6f1c51a7f345240c757873154c73baa31079eb415e1e87d4159e4c28",
+    "data/NOTICE.md": "1b2449333239de4f2e7b91baa9bbb45dd4af6b4e52153107ad9f8876913c0436",
+    "data/SunCalc-LICENSE.txt": "e8881f5d09f1f3c5e0e6ad4c2120521bad1079246a2af84d756af8ab1a53da3c",
+    "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
+    "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
+    "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
+    "scripts/quotes.py": "020b258831cf5de9e5fa1da9fdc417e65e11e36666839fdda1984befb4cb3ddf",
+    "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
+  }
+}
