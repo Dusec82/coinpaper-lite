@@ -203,6 +203,8 @@ class SettingsWindow:
         self.save_button.clicked.connect(self.save)
         self.close_button.clicked.connect(self.widget.close)
         self.language.currentIndexChanged.connect(self.retranslate)
+        self.scene.currentTextChanged.connect(self._update_city_enabled)
+        self._update_city_enabled()
         self.retranslate()
 
     @property
@@ -251,11 +253,12 @@ class SettingsWindow:
         self._render_status()
 
     def collect(self):
+        scene = self.scene.currentText()
         return {
-            "scene": self.scene.currentText(),
+            "scene": scene,
             "symbol": self.symbol.currentText(),
             "period": self.period.currentText(),
-            "city": self.city.text(),
+            "city": self.city.text() if scene == "Landscape" else self.config["city"],
             "width": self.width.value(),
             "height": self.height.value(),
             "interval_minutes": self.interval.value(),
@@ -275,12 +278,19 @@ class SettingsWindow:
         self.language.blockSignals(True)
         self.language.setCurrentIndex(max(0, self.language.findData(config["language"])))
         self.language.blockSignals(False)
+        self._update_city_enabled()
+
+    def _update_city_enabled(self, *_):
+        enabled = not self._busy and self.scene.currentText() == "Landscape"
+        self.city.setEnabled(enabled)
+        self._labels["city"].setEnabled(enabled)
 
     def _set_fields_enabled(self, enabled):
         for widget in self._fields.values():
             widget.setEnabled(enabled)
         self.save_button.setEnabled(enabled)
         self.close_button.setEnabled(enabled)
+        self._update_city_enabled()
 
     def _finish_busy(self):
         from PySide6.QtWidgets import QApplication

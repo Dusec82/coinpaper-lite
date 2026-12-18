@@ -156,7 +156,19 @@ window = SettingsWindow(paths, os.environ, config)
 assert window.widget.windowTitle() == "Настройки Coinpaper Lite"
 assert window.status.textFormat() == Qt.TextFormat.PlainText
 assert window.collect()["scene"] == "Zen"
+assert not window.city.isEnabled()
+assert not window._labels["city"].isEnabled()
+window.city.setText("Nonexistent Coinpaper City")
+assert window.collect()["city"] == "Moscow"
 window.scene.setCurrentText("Landscape")
+assert window.city.isEnabled()
+assert window._labels["city"].isEnabled()
+window.scene.setCurrentText("Zen")
+assert not window.city.isEnabled()
+assert not window._labels["city"].isEnabled()
+window.scene.setCurrentText("Landscape")
+assert window.city.isEnabled()
+window.city.setText("Moscow")
 window.symbol.setCurrentText("ETH")
 window.period.setCurrentText("7D")
 window.width.setValue(640)
@@ -239,7 +251,9 @@ app = QApplication([])
 paths = Paths.from_env(os.environ)
 window = SettingsWindow(paths, os.environ, load(paths))
 assert window.save_fn.__name__ == "save_settings"
+assert not window.city.isEnabled()
 window.scene.setCurrentText("Landscape")
+assert window.city.isEnabled()
 window.symbol.setCurrentText("ETH")
 window.period.setCurrentText("7D")
 window.city.setText("москва")
@@ -256,6 +270,7 @@ saved = load(paths)
 assert saved["city"] == "Moscow", saved
 assert saved["scene"] == "Landscape" and saved["interval_minutes"] == 7, saved
 assert window.city.text() == "Moscow"
+assert window.city.isEnabled()
 assert window.status.textFormat() == Qt.TextFormat.PlainText
 assert "Применено: Landscape ETH/7D" in window.status.text(), window.status.text()
 def skipped(env, data):

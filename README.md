@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.4
+# Coinpaper Lite · 0.1.0-alpha.5
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -10,7 +10,9 @@ rotation. No resident process or animated renderer is left behind.
 
 This is a local alpha build. Desktop adapters have been tested with real
 gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
-Live sessions of all five desktops still need manual verification; see
+Cinnamon was verified in a live Linux Mint session, including install, update,
+the settings window and launcher, the timer and uninstall. Live sessions of
+GNOME, XFCE, MATE and LXQt still need manual verification; see
 [limits](#limits-and-testing).
 
 ## Requirements
@@ -30,7 +32,7 @@ Live sessions of all five desktops still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.4.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.5.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -55,8 +57,10 @@ The lower-level `python3 install.py` supports the same steps through options:
 
 Open the settings window from the application menu or with
 `coinpaper-lite settings`. It selects scene, asset, range, city, width, height,
-interval, desktop and interface language (Russian or English). **Save and
-apply** validates the exact city name or alias and stores its canonical name,
+interval, desktop and interface language (Russian or English). The city field
+is enabled only for the Landscape scene; its saved value is preserved while
+another scene is selected. **Save and apply** validates the exact city name or
+alias and stores its canonical name,
 writes `config.json` and the systemd units atomically with rollback on error,
 enables and restarts the timer, and immediately renders and sets the new
 wallpaper in a background thread so the window stays responsive. The same
