@@ -99,6 +99,16 @@ class CliTest(unittest.TestCase):
         self.assertEqual(config["scene"], "Zen")
         self.assertEqual(config["interval_minutes"], 8)
 
+    def test_init_city_requires_exact_match_and_canonicalizes(self):
+        bad = self.cli("init", "--city", "Mosco")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("city not found", bad.stderr)
+        self.assertFalse(self.paths.config_file.exists())
+        good = self.cli("init", "--city", "москва")
+        self.assertEqual(good.returncode, 0, good.stderr)
+        config = json.loads(self.paths.config_file.read_text())
+        self.assertEqual(config["city"], "Moscow")
+
     def test_render_command(self):
         self.assertEqual(self.cli("init", "--width", "640", "--height", "360").returncode, 0)
         write_cache(self.paths, make_snapshot(end=1720785600))

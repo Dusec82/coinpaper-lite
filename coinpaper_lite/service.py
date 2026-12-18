@@ -146,11 +146,11 @@ def obtain_quote(config, paths, *, offline=False, env=None, clock=time.time):
 
 
 def resolve_city(config):
-    _, cities = _core_modules()
-    found = cities.search(config["city"])
-    if not found:
-        raise ServiceError("city not found in offline index: " + config["city"])
-    return found[0]
+    from .settings import find_city
+    try:
+        return find_city(config["city"])
+    except ConfigError as error:
+        raise ServiceError(str(error)) from None
 
 
 def _prepare(config, paths, *, offline, env, clock, settle_ms):

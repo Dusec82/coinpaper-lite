@@ -8,11 +8,11 @@ import sys
 from . import __version__
 from .adapters import AdapterError
 from .config import (ASSETS, DEFAULTS, DESKTOPS, LANGUAGES, PERIODS, SCENES,
-                     ConfigError, Paths, encode, load, normalize, save)
+                     ConfigError, Paths, encode, load, save)
 from .render import RenderError
 from .service import (ServiceError, apply_cycle, backup_path, render_preview,
                       restore, stats_summary, status)
-from .settings import SettingsError
+from .settings import SettingsError, normalize_settings
 
 
 def _paths(env=None):
@@ -39,7 +39,7 @@ def command_init(args):
             data[field] = value
     if args.interval is not None:
         data["interval_minutes"] = args.interval
-    config = normalize(data)
+    config = normalize_settings(data)
     save(paths, config)
     print(f"Configuration written to {paths.config_file}")
     return 0
@@ -167,8 +167,14 @@ def command_uninstall(args):
 
 
 def command_settings(args):
-    from .gui import run_settings
-    return run_settings()
+    try:
+        from .gui import run_settings
+        return run_settings()
+    except ImportError as error:
+        raise SettingsError(
+            "PySide6 with QtWidgets is required for the settings window; "
+            "run ./install.sh or use an interpreter that provides PySide6: "
+            + str(error)) from None
 
 
 def build_parser():

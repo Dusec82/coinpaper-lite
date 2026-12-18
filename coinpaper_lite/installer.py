@@ -60,11 +60,15 @@ def _sh_quote(value):
 
 def _desktop_quote(value):
     value = str(value)
-    if any(char.isspace() or char in "\"'\\`$" for char in value):
+    if any(char in "\n\r\0" for char in value):
+        raise InstallError("desktop launcher path contains line breaks or null bytes")
+    value = value.replace("%", "%%")
+    if any(char.isspace() or char in "\"'\\`$><~|&;*?#()" for char in value):
         escaped = (value.replace("\\", "\\\\").replace('"', '\\"')
                    .replace("`", "\\`").replace("$", "\\$"))
-        return '"' + escaped + '"'
-    return value
+        value = '"' + escaped + '"'
+    # The Desktop Entry string escape layer runs before Exec argument quoting.
+    return value.replace("\\", "\\\\")
 
 
 def desktop_entry(launcher):
@@ -86,9 +90,41 @@ def desktop_entry(launcher):
 
 def _owned_desktop_entry(path):
     try:
-        return "X-Coinpaper-Lite=1" in path.read_text(encoding="utf-8", errors="replace")
+        section = None
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip()
+            elif section == "Desktop Entry" and line == "X-Coinpaper-Lite=1":
+                return True
+        return False
     except OSError:
         return False
+
+
+def _snapshot_desktop(path):
+    if path.is_symlink():
+        return ("symlink", os.readlink(path))
+    if path.is_file():
+        return ("file", path.read_bytes())
+    return ("missing", None)
+
+
+def _restore_desktop(path, state):
+    kind, data = state
+    try:
+        if kind == "symlink":
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            path.symlink_to(data)
+        elif kind == "file":
+            if path.is_dir():
+                return
+            atomic_write(path, data, mode=0o644)
+        elif path.is_symlink() or path.is_file():
+            path.unlink()
+    except OSError:
+        pass
 
 
 def probe_python(python, env):
@@ -330,8 +366,16 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
     if collision and not force:
         raise OSError(f"refusing to overwrite {link} (use --force)")
     desktop_file = desktop_entry_path(env)
-    if desktop_file.exists() and not force and not _owned_desktop_entry(desktop_file):
-        raise OSError(f"refusing to overwrite {desktop_file} (use --force)")
+    if desktop_file.parent.exists() and not desktop_file.parent.is_dir():
+        raise OSError(f"cannot create applications directory: {desktop_file.parent}")
+    if desktop_file.is_dir():
+        raise OSError(f"refusing to replace directory {desktop_file}")
+    if desktop_file.is_symlink() or desktop_file.exists():
+        if not force and (desktop_file.is_symlink()
+                          or not _owned_desktop_entry(desktop_file)):
+            raise OSError(f"refusing to overwrite {desktop_file} (use --force)")
+    desktop_state = _snapshot_desktop(desktop_file)
+    desktop_written = False
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
     try:
@@ -340,8 +384,13 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         (staging / "install.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n")
         service_file, timer_file = write_units(paths, config, target_link, env)
+        desktop_file.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(desktop_file, desktop_entry(target_link).encode(), mode=0o644)
+        desktop_written = True
         _swap_package(target_dir, staging)
     except BaseException:
+        if desktop_written:
+            _restore_desktop(desktop_file, desktop_state)
         shutil.rmtree(staging, ignore_errors=True)
         raise
     bindir.mkdir(parents=True, exist_ok=True)
@@ -350,8 +399,6 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
             link.unlink()
     if not link.is_symlink():
         link.symlink_to(target_link)
-    desktop_file.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(desktop_file, desktop_entry(target_link).encode(), mode=0o644)
     output(f"Installed {target_dir}")
     output(f"Configuration {paths.config_file}")
     output(f"Units {service_file} {timer_file}")
@@ -458,7 +505,8 @@ def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, out
     elif link.exists() or link.is_symlink():
         output(f"Kept {link} because it does not point to {target_link}")
     desktop_file = desktop_entry_path(env)
-    if desktop_file.is_file() and _owned_desktop_entry(desktop_file):
+    if (desktop_file.is_file() and not desktop_file.is_symlink()
+            and _owned_desktop_entry(desktop_file)):
         desktop_file.unlink()
     if target_dir.exists():
         if target_dir.is_symlink():

@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.3
+# Coinpaper Lite · 0.1.0-alpha.4
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -30,7 +30,7 @@ Live sessions of all five desktops still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.3.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.4.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -56,8 +56,10 @@ The lower-level `python3 install.py` supports the same steps through options:
 Open the settings window from the application menu or with
 `coinpaper-lite settings`. It selects scene, asset, range, city, width, height,
 interval, desktop and interface language (Russian or English). **Save and
-apply** validates the city, writes `config.json`, rewrites the systemd units,
-reloads the timer and immediately renders and sets the new wallpaper. The same
+apply** validates the exact city name or alias and stores its canonical name,
+writes `config.json` and the systemd units atomically with rollback on error,
+enables and restarts the timer, and immediately renders and sets the new
+wallpaper in a background thread so the window stays responsive. The same
 fields remain available from the CLI with `coinpaper-lite init --scene
 Landscape --symbol BTC --period 24H --city Moscow --width 1920 --height 1080
 --interval 5`; after a manual CLI edit run `install.py --units-only` followed

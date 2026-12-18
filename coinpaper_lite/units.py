@@ -7,7 +7,10 @@ from .util import atomic_write
 
 
 def _exec_arg(value):
-    value = str(value).replace("%", "%%")
+    value = str(value)
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise OSError("launcher path contains control characters")
+    value = value.replace("%", "%%").replace("$", "$$")
     if any(char.isspace() or char in "\"'\\" for char in value):
         value = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return value

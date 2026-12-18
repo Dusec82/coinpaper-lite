@@ -31,9 +31,14 @@ TEXTS = {
         "applied": "Applied: {scene} {symbol}/{period}, {width}×{height}, render {render_ms} ms.",
         "applied_no_apply": "Settings saved.",
         "apply_failed": "Settings saved, but applying the wallpaper failed: {error}",
+        "apply_failed_generic": "Settings saved, but applying the wallpaper failed.",
+        "apply_skipped": "Settings saved. Wallpaper refresh was skipped because another cycle is running; it will use the new settings on the next run.",
         "systemd_warning": "Timer update warning: {error}",
         "save_error_title": "Coinpaper Lite",
         "save_error": "Cannot save settings: {error}",
+        "city_not_found": "City not found in the offline index: {city}",
+        "config_error_title": "Coinpaper Lite",
+        "config_error": "Cannot open settings: {error}\nRun coinpaper-lite init or ./install.sh first.",
     },
     "ru": {
         "title": "Настройки Coinpaper Lite",
@@ -59,9 +64,14 @@ TEXTS = {
         "applied": "Применено: {scene} {symbol}/{period}, {width}×{height}, рендер {render_ms} мс.",
         "applied_no_apply": "Настройки сохранены.",
         "apply_failed": "Настройки сохранены, но применить обои не удалось: {error}",
+        "apply_failed_generic": "Настройки сохранены, но применить обои не удалось.",
+        "apply_skipped": "Настройки сохранены. Обновление обоев пропущено: уже идёт другой цикл; новые настройки применятся при следующем запуске таймера.",
         "systemd_warning": "Предупреждение обновления таймера: {error}",
         "save_error_title": "Coinpaper Lite",
         "save_error": "Не удалось сохранить настройки: {error}",
+        "city_not_found": "Город не найден в локальном справочнике: {city}",
+        "config_error_title": "Coinpaper Lite",
+        "config_error": "Не удалось открыть настройки: {error}\nСначала выполните coinpaper-lite init или ./install.sh.",
     },
 }
 
@@ -73,11 +83,41 @@ DESKTOP_NAMES = {
     "lxqt": "LXQt",
 }
 
+_WORKER_CLASS = None
+
+
+def _worker_class():
+    global _WORKER_CLASS
+    if _WORKER_CLASS is None:
+        from PySide6.QtCore import QThread, Signal
+
+        class SaveWorker(QThread):
+            succeeded = Signal(object)
+            failed = Signal(object)
+
+            def __init__(self, save_fn, env, data, parent=None):
+                super().__init__(parent)
+                self.save_fn = save_fn
+                self.env = env
+                self.data = data
+
+            def run(self):
+                try:
+                    result = self.save_fn(self.env, self.data)
+                except Exception as error:
+                    self.failed.emit(error)
+                else:
+                    self.succeeded.emit(result)
+
+        _WORKER_CLASS = SaveWorker
+    return _WORKER_CLASS
+
 
 class SettingsWindow:
     """Build and drive the settings window using PySide6 QtWidgets."""
 
     def __init__(self, paths, env, config, *, save_fn=None):
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout,
                                        QLabel, QLineEdit, QPushButton,
                                        QSpinBox, QVBoxLayout, QWidget)
@@ -86,10 +126,21 @@ class SettingsWindow:
         self.env = env
         self.config = config
         self.save_fn = save_fn or settings_core.save_settings
-        self._texts = TEXTS[language(config, env)]
+        self._busy = False
+        self._worker = None
+        self._status_parts = [("ready", {})]
 
-        self.widget = QWidget()
-        self.widget.setWindowTitle(self._texts["title"])
+        owner = self
+
+        class SettingsWidget(QWidget):
+            def closeEvent(self, event):
+                if owner._busy:
+                    event.ignore()
+                else:
+                    super().closeEvent(event)
+
+        self.widget = SettingsWidget()
+        self.widget.setWindowTitle(TEXTS[language(config, env)]["title"])
         self.widget.setMinimumWidth(460)
         root = QVBoxLayout(self.widget)
         form = QFormLayout()
@@ -138,7 +189,7 @@ class SettingsWindow:
 
         self.status = QLabel()
         self.status.setWordWrap(True)
-        from PySide6.QtCore import Qt
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         root.addWidget(self.status)
         buttons = QHBoxLayout()
@@ -163,6 +214,26 @@ class SettingsWindow:
         text = TEXTS[self.ui_language][key]
         return text.format(**values) if values else text
 
+    def _error_text(self, text):
+        text = str(text)
+        prefix = "city not found in offline index: "
+        if text.startswith(prefix):
+            return self.tr("city_not_found", city=text[len(prefix):])
+        return text
+
+    def _set_status(self, *parts):
+        self._status_parts = list(parts)
+        self._render_status()
+
+    def _render_status(self):
+        lines = []
+        for key, values in self._status_parts:
+            rendered = dict(values)
+            if "error" in rendered:
+                rendered["error"] = self._error_text(rendered["error"])
+            lines.append(self.tr(key, **rendered))
+        self.status.setText("\n".join(lines))
+
     def retranslate(self):
         texts = TEXTS[self.ui_language]
         self.widget.setWindowTitle(texts["title"])
@@ -177,7 +248,7 @@ class SettingsWindow:
         self.interval.setSuffix(texts["min"])
         self.save_button.setText(texts["save"])
         self.close_button.setText(texts["close"])
-        self.status.setText(texts["ready"])
+        self._render_status()
 
     def collect(self):
         return {
@@ -192,58 +263,110 @@ class SettingsWindow:
             "language": self.language.currentData(),
         }
 
+    def _load_fields(self, config):
+        self.scene.setCurrentText(config["scene"])
+        self.symbol.setCurrentText(config["symbol"])
+        self.period.setCurrentText(config["period"])
+        self.city.setText(config["city"])
+        self.width.setValue(config["width"])
+        self.height.setValue(config["height"])
+        self.interval.setValue(config["interval_minutes"])
+        self.desktop.setCurrentIndex(max(0, self.desktop.findData(config["desktop"])))
+        self.language.blockSignals(True)
+        self.language.setCurrentIndex(max(0, self.language.findData(config["language"])))
+        self.language.blockSignals(False)
+
+    def _set_fields_enabled(self, enabled):
+        for widget in self._fields.values():
+            widget.setEnabled(enabled)
+        self.save_button.setEnabled(enabled)
+        self.close_button.setEnabled(enabled)
+
+    def _finish_busy(self):
+        from PySide6.QtWidgets import QApplication
+        if self._busy:
+            QApplication.restoreOverrideCursor()
+        self._busy = False
+        self._set_fields_enabled(True)
+
     def save(self):
+        if self._busy:
+            return
         from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication
 
         data = self.collect()
-        self.save_button.setEnabled(False)
-        self.status.setText(self.tr("saving"))
+        self._busy = True
+        self._set_fields_enabled(False)
+        self._set_status(("saving", {}))
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         QApplication.processEvents()
-        try:
-            result = self.save_fn(self.env, data)
-        except (ConfigError, settings_core.SettingsError, OSError) as error:
-            message = self.tr("save_error", error=error)
-            self.status.setText(message)
-            QMessageBox.warning(self.widget, self.tr("save_error_title"), message)
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-            self.save_button.setEnabled(True)
-        self.config = result["config"]
-        self.retranslate_after_save(result)
+        worker = _worker_class()(self.save_fn, self.env, data, self.widget)
+        self._worker = worker
+        worker.succeeded.connect(self._on_saved)
+        worker.failed.connect(self._on_failed)
+        worker.finished.connect(self._on_worker_finished)
+        worker.start()
 
-    def retranslate_after_save(self, result):
+    def _on_saved(self, result):
+        self._finish_busy()
+        self.config = result["config"]
+        self._load_fields(self.config)
+        self._show_result(result)
+
+    def _on_failed(self, error):
+        from PySide6.QtWidgets import QMessageBox
+        self._finish_busy()
+        self._set_status(("save_error", {"error": str(error)}))
+        QMessageBox.warning(self.widget, self.tr("save_error_title"), self.status.text())
+
+    def _on_worker_finished(self):
+        worker = self._worker
+        self._worker = None
+        if worker is not None:
+            worker.deleteLater()
+
+    def _show_result(self, result):
+        parts = []
         record = result.get("apply")
-        warnings = []
-        if result.get("systemd", {}).get("error"):
-            warnings.append(self.tr("systemd_warning", error=result["systemd"]["error"]))
         if record is None:
-            message = self.tr("applied_no_apply")
+            parts.append(("applied_no_apply", {}))
         elif record.get("status") == "ok":
-            message = self.tr(
-                "applied", scene=record.get("scene", self.config["scene"]),
-                symbol=record.get("symbol", self.config["symbol"]),
-                period=record.get("period", self.config["period"]),
-                width=self.config["width"], height=self.config["height"],
-                render_ms=record.get("render_ms", "?"))
+            parts.append(("applied", {
+                "scene": record.get("scene", self.config["scene"]),
+                "symbol": record.get("symbol", self.config["symbol"]),
+                "period": record.get("period", self.config["period"]),
+                "width": self.config["width"],
+                "height": self.config["height"],
+                "render_ms": record.get("render_ms", "?"),
+            }))
+        elif record.get("status") == "skipped":
+            parts.append(("apply_skipped", {}))
         else:
-            message = self.tr("apply_failed",
-                              error=record.get("error") or record.get("reason") or "apply failed")
-        if warnings:
-            message = message + "\n" + "\n".join(warnings)
-        self.status.setText(message)
+            error = record.get("error") or record.get("reason")
+            if error:
+                parts.append(("apply_failed", {"error": error}))
+            else:
+                parts.append(("apply_failed_generic", {}))
+        if result.get("systemd", {}).get("error"):
+            parts.append(("systemd_warning", {"error": result["systemd"]["error"]}))
+        self._set_status(*parts)
 
 
 def run_settings(env=None):
     env = os.environ if env is None else env
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMessageBox
 
     paths = Paths.from_env(env)
-    config = load(paths)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Coinpaper Lite")
+    try:
+        config = load(paths)
+    except (ConfigError, OSError) as error:
+        lang = language({"language": "auto"}, env)
+        QMessageBox.critical(None, TEXTS[lang]["config_error_title"],
+                             TEXTS[lang]["config_error"].format(error=error))
+        return 1
     window = SettingsWindow(paths, env, config)
     window.widget.show()
     return app.exec()

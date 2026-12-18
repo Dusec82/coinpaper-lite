@@ -4,13 +4,16 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import ROOT, base_env, make_config, paths_for, tempdir
 
+from coinpaper_lite import cli as cli_module
 from coinpaper_lite import settings
 from coinpaper_lite.cli import build_parser
 from coinpaper_lite.config import ConfigError, load, save
+from coinpaper_lite.units import write_units
 
 
 class SettingsTest(unittest.TestCase):
@@ -20,11 +23,26 @@ class SettingsTest(unittest.TestCase):
         self.paths = paths_for(self.env)
 
     def test_city_validation(self):
-        self.assertEqual(settings.validate_city("  Moscow  "), "Moscow")
+        self.assertEqual(settings.validate_city("  moscow  "), "Moscow")
+        self.assertEqual(settings.validate_city("Москва"), "Moscow")
+        for bad in ("M", "Mosco", "Nonexistent Coinpaper City"):
+            with self.assertRaises(ConfigError):
+                settings.validate_city(bad)
         with self.assertRaises(ConfigError):
-            settings.validate_city("Nonexistent Coinpaper City")
-        with self.assertRaises(ConfigError):
-            settings.normalize_settings(make_config(city="Nonexistent Coinpaper City"))
+            settings.normalize_settings(make_config(city="M"))
+        normalized = settings.normalize_settings(make_config(city="  москва "))
+        self.assertEqual(normalized["city"], "Moscow")
+
+    def test_launcher_path_prefers_wrapper(self):
+        installed = Path(self.env["XDG_DATA_HOME"]) / "coinpaper-lite" / "coinpaper-lite"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("#!/bin/sh\n")
+        installed.chmod(0o755)
+        self.assertEqual(settings.launcher_path(self.env), installed)
+        other_env = dict(self.env, XDG_DATA_HOME=str(self.base / "other-data"))
+        fallback = settings.launcher_path(other_env)
+        self.assertEqual(fallback, ROOT / "coinpaper-lite")
+        self.assertNotEqual(fallback.suffix, ".py")
 
     def test_save_settings_writes_config_units_and_applies(self):
         save(self.paths, make_config())
@@ -58,13 +76,30 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(args_log.read_text().strip(), "apply --json")
         calls = log.read_text().splitlines()
         self.assertIn("--user daemon-reload", calls)
-        self.assertIn("--user try-restart coinpaper-lite.timer", calls)
+        self.assertIn("--user enable coinpaper-lite.timer", calls)
+        self.assertIn("--user restart coinpaper-lite.timer", calls)
         self.assertTrue(result["systemd"]["reloaded"])
+        self.assertTrue(result["systemd"]["enabled"])
         self.assertTrue(result["systemd"]["restarted"])
         self.assertIsNone(result["systemd"]["error"])
 
+    def test_save_settings_rolls_back_on_units_failure(self):
+        original = make_config(scene="Landscape", city="Moscow")
+        save(self.paths, original)
+        launcher = self.base / "coinpaper-lite"
+        service_file, timer_file = write_units(self.paths, original, launcher, self.env)
+        baseline = {path: path.read_bytes()
+                    for path in (self.paths.config_file, service_file, timer_file)}
+        with patch.object(settings, "write_units", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                settings.save_settings(
+                    self.env, make_config(scene="Zen", city="Moscow"),
+                    launcher=launcher, apply=False, systemctl=False)
+        for path, content in baseline.items():
+            self.assertEqual(path.read_bytes(), content)
+
     def test_invalid_city_keeps_existing_config(self):
-        original = make_config(scene="Landscape")
+        original = make_config(scene="Landscape", city="Moscow")
         save(self.paths, original)
         bad = make_config(scene="Zen", city="Nonexistent Coinpaper City")
         with self.assertRaises(ConfigError):
@@ -72,12 +107,12 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(load(self.paths), original)
 
     def test_apply_failure_is_reported(self):
-        save(self.paths, make_config())
+        save(self.paths, make_config(city="Moscow"))
         launcher = self.base / "coinpaper-lite"
         launcher.write_text("#!/bin/sh\necho 'render failed' >&2\nexit 1\n")
         launcher.chmod(0o755)
         result = settings.save_settings(
-            self.env, make_config(scene="Zen"), launcher=launcher,
+            self.env, make_config(scene="Zen", city="Moscow"), launcher=launcher,
             systemctl=False, apply=True)
         self.assertEqual(result["apply"]["status"], "error")
         self.assertIn("render failed", result["apply"]["error"])
@@ -88,14 +123,29 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(args.command, "settings")
         self.assertEqual(args.handler.__name__, "command_settings")
 
+    def test_settings_command_reports_missing_pyside(self):
+        saved_gui = sys.modules.pop("coinpaper_lite.gui", None)
+        sys.modules["coinpaper_lite.gui"] = None
+        try:
+            with self.assertRaises(settings.SettingsError) as raised:
+                cli_module.command_settings(None)
+        finally:
+            if saved_gui is None:
+                sys.modules.pop("coinpaper_lite.gui", None)
+            else:
+                sys.modules["coinpaper_lite.gui"] = saved_gui
+        self.assertIn("PySide6", str(raised.exception))
+
     def test_window_offscreen_smoke_and_screenshot(self):
         save(self.paths, make_config(scene="Zen", language="ru", city="Moscow"))
         screenshot = self.base / "settings.png"
         script = r"""
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 root = Path(os.environ["LITE_ROOT"])
 sys.path.insert(0, str(root))
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from coinpaper_lite.config import Paths, load
 from coinpaper_lite.gui import SettingsWindow
@@ -104,6 +154,7 @@ paths = Paths.from_env(os.environ)
 config = load(paths)
 window = SettingsWindow(paths, os.environ, config)
 assert window.widget.windowTitle() == "Настройки Coinpaper Lite"
+assert window.status.textFormat() == Qt.TextFormat.PlainText
 assert window.collect()["scene"] == "Zen"
 window.scene.setCurrentText("Landscape")
 window.symbol.setCurrentText("ETH")
@@ -126,11 +177,20 @@ def fake_save(env, data):
     }
 window.save_fn = fake_save
 window.save()
+deadline = time.time() + 10
+while (window._busy or window._worker is not None) and time.time() < deadline:
+    app.processEvents()
+    QTest.qWait(10)
+assert not window._busy and window._worker is None, "save timeout"
 assert saved and saved[0]["scene"] == "Landscape"
 assert saved[0]["symbol"] == "ETH"
 assert saved[0]["period"] == "7D"
 assert saved[0]["width"] == 640
-assert "Landscape ETH/7D" in window.status.text(), window.status.text()
+assert "Применено: Landscape ETH/7D" in window.status.text(), window.status.text()
+window.language.setCurrentIndex(window.language.findData("en"))
+assert "Applied: Landscape ETH/7D" in window.status.text(), window.status.text()
+window.language.setCurrentIndex(window.language.findData("ru"))
+assert "Применено: Landscape ETH/7D" in window.status.text(), window.status.text()
 window.widget.resize(640, 520)
 window.widget.show()
 app.processEvents()
@@ -143,9 +203,116 @@ print(window.status.text())
             [sys.executable, "-B", "-c", script], env=env,
             capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Landscape ETH/7D", result.stdout)
+        self.assertIn("Применено: Landscape ETH/7D", result.stdout)
         self.assertTrue(screenshot.is_file())
         self.assertGreater(screenshot.stat().st_size, 1000)
+
+    def test_window_real_save_async_and_skipped(self):
+        save(self.paths, make_config(scene="Aurora", language="ru",
+                                     city="Moscow", width=640, height=360))
+        fake = self.base / "bin"
+        fake.mkdir()
+        log = self.base / "systemctl.log"
+        systemctl = fake / "systemctl"
+        systemctl.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(log) + "\"\n")
+        systemctl.chmod(0o755)
+        launcher = Path(self.env["XDG_DATA_HOME"]) / "coinpaper-lite" / "coinpaper-lite"
+        launcher.parent.mkdir(parents=True)
+        args_log = self.base / "apply.log"
+        launcher.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(args_log) + "\"\n"
+            "printf '%s\\n' '{\"status\":\"ok\",\"scene\":\"Landscape\","
+            "\"symbol\":\"ETH\",\"period\":\"7D\",\"render_ms\":12.5}'\n")
+        launcher.chmod(0o755)
+        script = r"""
+import os, sys, time
+from pathlib import Path
+root = Path(os.environ["LITE_ROOT"])
+sys.path.insert(0, str(root))
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+from coinpaper_lite.config import Paths, load
+from coinpaper_lite.gui import SettingsWindow
+app = QApplication([])
+paths = Paths.from_env(os.environ)
+window = SettingsWindow(paths, os.environ, load(paths))
+assert window.save_fn.__name__ == "save_settings"
+window.scene.setCurrentText("Landscape")
+window.symbol.setCurrentText("ETH")
+window.period.setCurrentText("7D")
+window.city.setText("москва")
+window.interval.setValue(7)
+window.save()
+assert window._busy and not window.save_button.isEnabled()
+assert not window.close_button.isEnabled()
+deadline = time.time() + 20
+while (window._busy or window._worker is not None) and time.time() < deadline:
+    app.processEvents()
+    QTest.qWait(10)
+assert not window._busy and window._worker is None, "save timeout"
+saved = load(paths)
+assert saved["city"] == "Moscow", saved
+assert saved["scene"] == "Landscape" and saved["interval_minutes"] == 7, saved
+assert window.city.text() == "Moscow"
+assert window.status.textFormat() == Qt.TextFormat.PlainText
+assert "Применено: Landscape ETH/7D" in window.status.text(), window.status.text()
+def skipped(env, data):
+    return {"config": load(paths), "systemd": {"error": None},
+            "apply": {"status": "skipped", "reason": "another apply is running"}}
+window.save_fn = skipped
+window.save()
+deadline = time.time() + 10
+while (window._busy or window._worker is not None) and time.time() < deadline:
+    app.processEvents()
+    QTest.qWait(10)
+assert "пропущено" in window.status.text(), window.status.text()
+print("ok")
+"""
+        env = dict(self.env, QT_QPA_PLATFORM="offscreen",
+                   PATH=str(fake) + ":" + self.env["PATH"], LITE_ROOT=str(ROOT))
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script], env=env,
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        saved = load(self.paths)
+        self.assertEqual(saved["city"], "Moscow")
+        self.assertEqual(saved["scene"], "Landscape")
+        self.assertEqual(saved["interval_minutes"], 7)
+        self.assertEqual(args_log.read_text().strip(), "apply --json")
+        calls = log.read_text().splitlines()
+        self.assertIn("--user enable coinpaper-lite.timer", calls)
+        self.assertIn("--user restart coinpaper-lite.timer", calls)
+        timer = (self.paths.config_home / "systemd/user/coinpaper-lite.timer").read_text()
+        self.assertIn("OnUnitActiveSec=7min", timer)
+
+    def test_run_settings_missing_config_message(self):
+        script = r"""
+import os, sys
+from pathlib import Path
+root = Path(os.environ["LITE_ROOT"])
+sys.path.insert(0, str(root))
+from PySide6.QtWidgets import QApplication, QMessageBox
+from coinpaper_lite import gui
+app = QApplication([])
+calls = []
+def fake_critical(parent, title, text):
+    calls.append((title, text))
+    return QMessageBox.StandardButton.Ok
+QMessageBox.critical = staticmethod(fake_critical)
+rc = gui.run_settings(os.environ)
+assert rc == 1, rc
+assert calls, "no message box"
+print(calls[0][1])
+"""
+        env = dict(self.env, QT_QPA_PLATFORM="offscreen", LITE_ROOT=str(ROOT),
+                   LANG="en_US.UTF-8", LC_ALL="", LC_MESSAGES="")
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", script], env=env,
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Cannot open settings", result.stdout)
 
 
 if __name__ == "__main__":

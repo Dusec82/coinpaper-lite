@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import unittest
@@ -55,7 +56,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("0.1.0-alpha.3", version.stdout)
+        self.assertIn("0.1.0-alpha.4", version.stdout)
         desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
         desktop_text = desktop.read_text()
         self.assertIn("Exec=" + str(launcher) + " settings", desktop_text)
@@ -138,13 +139,66 @@ class InstallTest(unittest.TestCase):
     def test_foreign_desktop_entry_requires_force(self):
         desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
         desktop.parent.mkdir(parents=True)
-        desktop.write_text("[Desktop Entry]\nName=Mine\n")
+        desktop.write_text(
+            "[Desktop Entry]\nName=Mine\nComment=X-Coinpaper-Lite=1\n"
+            "X-Coinpaper-Lite=10\n")
         result = self.run_install()
         self.assertEqual(result.returncode, 1)
         self.assertIn("refusing to overwrite", result.stderr)
         forced = self.run_install("--force")
         self.assertEqual(forced.returncode, 0, forced.stderr)
         self.assertIn("X-Coinpaper-Lite=1", desktop.read_text())
+
+    def test_desktop_symlink_and_foreign_uninstall(self):
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        desktop.parent.mkdir(parents=True)
+        desktop.symlink_to(self.base / "missing.desktop")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to overwrite", result.stderr)
+        desktop.unlink()
+        desktop.write_text(
+            "[Desktop Entry]\nName=Mine\nComment=X-Coinpaper-Lite=1\n")
+        removed = self.run_install("--uninstall", "--no-systemctl")
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertTrue(desktop.exists())
+
+    def test_desktop_entry_quoting(self):
+        launcher = Path("/home/example/My 100% & (x)/coinpaper-lite")
+        entry = installer.desktop_entry(launcher)
+        exec_line = [line for line in entry.splitlines()
+                     if line.startswith("Exec=")][0]
+        self.assertIn('Exec="', exec_line)
+        self.assertIn("%%", exec_line)
+        self.assertIn("& (x)", exec_line)
+        if shutil.which("desktop-file-validate"):
+            path = self.base / "entry.desktop"
+            path.write_text(entry)
+            validated = subprocess.run(
+                ["desktop-file-validate", str(path)],
+                capture_output=True, text=True)
+            self.assertEqual(validated.returncode, 0,
+                             validated.stdout + validated.stderr)
+        with self.assertRaises(installer.InstallError):
+            installer.desktop_entry(Path("/home/example/bad\npath/coinpaper-lite"))
+
+    def test_applications_collision_fails_before_install(self):
+        apps = Path(self.env["XDG_DATA_HOME"]) / "applications"
+        apps.parent.mkdir(parents=True, exist_ok=True)
+        apps.write_text("not a directory")
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("applications directory", result.stderr)
+        self.assertFalse(self.data_dir.exists())
+
+    def test_desktop_entry_restored_when_swap_fails(self):
+        save(self.paths, make_config(width=640, height=360))
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        with patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
+            with self.assertRaises(OSError):
+                installer.install(self.env, python=sys.executable,
+                                  output=lambda message: None)
+        self.assertFalse(desktop.exists())
 
     def test_selected_python_launcher_wrapper(self):
         result = self.run_install("--python", sys.executable)
