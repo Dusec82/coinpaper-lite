@@ -1,9 +1,9 @@
 {
-  "tag": "v0.1.0-alpha.2",
-  "commit": "9595b654d597da2b0e60ff5ae3f008b06c6c9796",
+  "tag": "v0.1.0",
+  "commit": "923214f2616c45e850d37b888d596a8f38abae88",
   "files": {
-    "Aurora.qml": "46d6b7ee1e85dc389458065f4a6cf6936b06cf64803ea242b508049c69985d9d",
-    "Chart.qml": "018946bde8f978a77fd93320c1a34a4cc99402a5236d6a7fee34540497e36a87",
+    "Aurora.qml": "00ed36330548c28342be01669eca345ab5ba02b9445e6651456012b791373e29",
+    "Chart.qml": "2e7367db168d9a324fad8a02571e80dad2069304b48bedb8c837695d2b5f1a1d",
     "Colors.js": "2108b70aaf75386381dc0e29a123d747adc414148ee1971298f8528051bb6998",
     "Draft.js": "eca99c90e429465e70e2a7c562b59af093d0f148a39afa9b4618b4054c2490ee",
     "FeedState.qml": "74a7f875e03b12c1b3fdde4cd173c6dceefa1b7e22e5e401d4812d04b7e75299",
@@ -15,7 +15,7 @@
     "SceneSelection.qml": "789974a05d50987586cc81cfda0e876873ae0d668b03a07d262353224c838881",
     "Seasons.js": "0a95bc8c4c769dfe8386cc37edd3dc9944b6fc2df445235fec618583304ca3b0",
     "Sky.js": "5fb7d0b77b04894c7c86fac403511ceca7574e649c6251ff8a9c6c19267df4c6",
-    "Stage.qml": "bc73905921f677812d62f38083aea137e66a936ad981478e3f5a5699c9aeeb60",
+    "Stage.qml": "4b6d3779f9d71df26173c74c5655b6d1a6ac6f6c85306c4f84d783322e1586b2",
     "assets.json": "05a4f41f1b04ab7fdc6e7b1e6be83e5f601efa51d8a2fa43e63faf44c2465b47",
     "aurora.frag": "999ef048c79c91cb8b017ee61d16426052fd1bbe69e507265ae44a8cf1852fdb",
     "aurora.frag.qsb": "40710b93d5a2f98dd8b6e09baffcf8f8903920d62a46fecc5794bfb573617fd3",
@@ -27,7 +27,7 @@
     "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
     "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
     "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
-    "scripts/quotes.py": "020b258831cf5de9e5fa1da9fdc417e65e11e36666839fdda1984befb4cb3ddf",
+    "scripts/quotes.py": "f8f1edb8619033bfd589b56bb9962ca9a5fc67e8719f35bf01babf044c06ac48",
     "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
   }
 }

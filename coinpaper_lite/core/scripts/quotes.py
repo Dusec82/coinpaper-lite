@@ -90,7 +90,7 @@ def publish(target, data):
 
 
 def request_json(url, timeout=5):
-    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.0-alpha.2"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.0"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = response.read(262145)
     if len(payload) > 262144:

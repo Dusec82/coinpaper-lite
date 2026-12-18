@@ -11,6 +11,7 @@ Item {
     property real now
     property var city: null
     property string staleText
+    property bool centerQuoteTime: false
     property bool motion
     readonly property bool zen: mode === "Zen"
     readonly property bool land: mode === "Landscape"
@@ -151,8 +152,8 @@ Item {
         }
     }
     Column {
-        anchors.right: parent.right
-        anchors.rightMargin: view.edge
+        objectName: "quoteTimeBlock"
+        x: view.centerQuoteTime ? (view.width - width)/2 : view.width - view.edge - width
         y: view.height*.089
         visible: view.term || view.blue || view.stale
         spacing: view.u*.007

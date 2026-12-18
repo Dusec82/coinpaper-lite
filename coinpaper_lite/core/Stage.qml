@@ -8,6 +8,7 @@ Item {
     property string mode: "Aurora"
     property var city: null
     property bool motion: true
+    property bool centerQuoteTime: false
     property bool suspended: false
     property bool resuming: false
     property double sceneTime: 0
@@ -56,6 +57,7 @@ Item {
                 quote: slot.snapshot
                 now: stage.sceneTime
                 motion: stage.animate
+                centerQuoteTime: stage.centerQuoteTime
                 staleText: stage.staleText
             }
         }
@@ -67,6 +69,7 @@ Item {
                 quote: slot.snapshot
                 now: stage.sceneTime
                 motion: stage.animate
+                centerQuoteTime: stage.centerQuoteTime
                 staleText: stage.staleText
             }
         }

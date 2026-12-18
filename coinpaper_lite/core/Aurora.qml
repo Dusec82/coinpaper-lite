@@ -7,6 +7,7 @@ import "Market.js" as Market
 Item {
     id: view
     property var quote: null
+    property bool centerQuoteTime: false
     property bool motion: true
     readonly property int ambientInterval: 96
     property double transitionStart: 0
@@ -341,8 +342,8 @@ Item {
         font.weight: Font.Medium
     }
     Column {
-        anchors.right: parent.right
-        anchors.rightMargin: view.margin
+        objectName: "quoteTimeBlock"
+        x: view.centerQuoteTime ? (view.width - width)/2 : view.width - view.margin - width
         y: view.headerY
         spacing: view.unit*.005
         Label {
