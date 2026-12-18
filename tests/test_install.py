@@ -55,7 +55,11 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("0.1.0-alpha.2", version.stdout)
+        self.assertIn("0.1.0-alpha.3", version.stdout)
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        desktop_text = desktop.read_text()
+        self.assertIn("Exec=" + str(launcher) + " settings", desktop_text)
+        self.assertIn("X-Coinpaper-Lite=1", desktop_text)
         service = (self.units / "coinpaper-lite.service").read_text()
         timer = (self.units / "coinpaper-lite.timer").read_text()
         self.assertIn("ExecStart=" + str(launcher) + " apply", service)
@@ -127,7 +131,20 @@ class InstallTest(unittest.TestCase):
         self.assertFalse((self.bin_dir / "coinpaper-lite").exists())
         self.assertFalse((self.units / "coinpaper-lite.service").exists())
         self.assertFalse((self.units / "coinpaper-lite.timer").exists())
+        self.assertFalse(
+            (Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop").exists())
         self.assertTrue(self.paths.config_file.exists())
+
+    def test_foreign_desktop_entry_requires_force(self):
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        desktop.parent.mkdir(parents=True)
+        desktop.write_text("[Desktop Entry]\nName=Mine\n")
+        result = self.run_install()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to overwrite", result.stderr)
+        forced = self.run_install("--force")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertIn("X-Coinpaper-Lite=1", desktop.read_text())
 
     def test_selected_python_launcher_wrapper(self):
         result = self.run_install("--python", sys.executable)

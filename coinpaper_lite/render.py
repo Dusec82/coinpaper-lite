@@ -3,20 +3,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
 CORE = ROOT / "core"
 QML = ROOT / "wallpaper.qml"
-
-# A static offscreen render must not depend on a running compositor or on the
-# caller's display scaling. Explicit environment overrides remain possible.
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["QT_SCALE_FACTOR"] = "1"
-os.environ.setdefault("QT_QUICK_BACKEND", "rhi")
-os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
-os.environ.setdefault("QSG_RENDER_LOOP", "basic")
 
 _app = None
 
@@ -27,8 +20,22 @@ class RenderError(RuntimeError):
 
 def _application():
     global _app
-    from PySide6.QtGui import QGuiApplication
-    _app = QGuiApplication.instance() or QGuiApplication([])
+    if _app is None:
+        gui = sys.modules.get("PySide6.QtGui")
+        app_class = getattr(gui, "QGuiApplication", None)
+        existing = app_class.instance() if app_class is not None else None
+        if existing is None:
+            # A static offscreen render must not depend on a running compositor
+            # or on the caller's display scaling. Set this only when creating
+            # the Qt application so the settings window keeps the desktop platform.
+            os.environ["QT_QPA_PLATFORM"] = "offscreen"
+            os.environ["QT_SCALE_FACTOR"] = "1"
+            os.environ.setdefault("QT_QUICK_BACKEND", "rhi")
+            os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
+            os.environ.setdefault("QSG_RENDER_LOOP", "basic")
+            from PySide6.QtGui import QGuiApplication
+            existing = QGuiApplication([])
+        _app = existing
     return _app
 
 

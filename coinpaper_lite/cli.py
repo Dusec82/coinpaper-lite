@@ -12,6 +12,7 @@ from .config import (ASSETS, DEFAULTS, DESKTOPS, LANGUAGES, PERIODS, SCENES,
 from .render import RenderError
 from .service import (ServiceError, apply_cycle, backup_path, render_preview,
                       restore, stats_summary, status)
+from .settings import SettingsError
 
 
 def _paths(env=None):
@@ -165,6 +166,11 @@ def command_uninstall(args):
         return 1
 
 
+def command_settings(args):
+    from .gui import run_settings
+    return run_settings()
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="coinpaper-lite", description=__doc__)
     parser.add_argument("--version", action="version", version="coinpaper-lite " + __version__)
@@ -221,6 +227,9 @@ def build_parser():
     uninstall_cmd.add_argument("--no-systemctl", action="store_true",
                                help="skip systemctl calls")
     uninstall_cmd.set_defaults(handler=command_uninstall)
+
+    settings_cmd = sub.add_parser("settings", help="open the settings window")
+    settings_cmd.set_defaults(handler=command_settings)
     return parser
 
 
@@ -229,7 +238,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.handler(args)
-    except (ConfigError, ServiceError, AdapterError, RenderError, OSError) as error:
+    except (ConfigError, ServiceError, AdapterError, RenderError, SettingsError,
+            OSError) as error:
         print("coinpaper-lite: error: " + str(error), file=sys.stderr)
         return 1
     except KeyboardInterrupt:

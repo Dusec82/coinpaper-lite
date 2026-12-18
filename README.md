@@ -1,10 +1,12 @@
-# Coinpaper Lite · 0.1.0-alpha.2
+# Coinpaper Lite · 0.1.0-alpha.3
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
-desktop background. No resident process or animated renderer is left behind.
+desktop background. Scene, asset, range, city and timing are changed manually
+in a PySide6 settings window or from the CLI; there is no automatic scene
+rotation. No resident process or animated renderer is left behind.
 
 This is a local alpha build. Desktop adapters have been tested with real
 gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
@@ -28,7 +30,7 @@ Live sessions of all five desktops still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.2.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.3.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -41,27 +43,34 @@ then copies the application to `$XDG_DATA_HOME/coinpaper-lite` (default
 `~/.local/share/coinpaper-lite`), links `~/.local/bin/coinpaper-lite`, creates
 a configuration with the detected desktop and `xrandr` resolution when none
 exists, renders and applies the first wallpaper (saving the backup first), and
-enables `coinpaper-lite.timer`.
+enables `coinpaper-lite.timer`. It also installs the
+`coinpaper-lite-settings.desktop` launcher into
+`$XDG_DATA_HOME/applications` so the settings window opens from the desktop
+menu.
 
 The lower-level `python3 install.py` supports the same steps through options:
 `--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
 `--python PATH`, and `--force`. It writes `coinpaper-lite.service` and
-`coinpaper-lite.timer` to `$XDG_CONFIG_HOME/systemd/user`. Customize the scene,
-asset, range, city or interval with `coinpaper-lite init --scene Landscape
---symbol BTC --period 24H --city Moscow --width 1920 --height 1080
---interval 5`.
+`coinpaper-lite.timer` to `$XDG_CONFIG_HOME/systemd/user`.
 
-To change the interval, edit `~/.config/coinpaper-lite/config.json` and run
-`python3 install.py --units-only`, then `systemctl --user daemon-reload` and
-`systemctl --user restart coinpaper-lite.timer`. To update Lite, extract the
-new archive and run `./install.sh` or `python3 install.py` again; the
+Open the settings window from the application menu or with
+`coinpaper-lite settings`. It selects scene, asset, range, city, width, height,
+interval, desktop and interface language (Russian or English). **Save and
+apply** validates the city, writes `config.json`, rewrites the systemd units,
+reloads the timer and immediately renders and sets the new wallpaper. The same
+fields remain available from the CLI with `coinpaper-lite init --scene
+Landscape --symbol BTC --period 24H --city Moscow --width 1920 --height 1080
+--interval 5`; after a manual CLI edit run `install.py --units-only` followed
+by `systemctl --user daemon-reload` and `systemctl --user restart
+coinpaper-lite.timer` if the interval changed. To update Lite, extract the new
+archive and run `./install.sh` or `python3 install.py` again; the
 configuration, saved wallpaper backup and virtualenv are preserved.
 
 ## Automatic installation and risks
 
 `./uninstall.sh` or `coinpaper-lite uninstall` restores the wallpaper saved
 before the first apply, disables and removes the user timer and units, removes
-the application and link, and deletes the installer-managed virtualenv.
+the application, link and desktop launcher, and deletes the installer-managed virtualenv.
 `--keep-venv` preserves it; `--purge` also removes configuration, state and
 quote cache.
 
@@ -94,10 +103,12 @@ resident between runs. One image is applied to all monitors.
 | `status [--json]` | Show configuration, detected desktop, backup, last frame and cache files. |
 | `stats [--json]` | Summarize cycle timings, CPU, peak RSS and estimated average CPU. |
 | `units [--launcher PATH]` | Write the systemd user service and timer from the configuration. |
+| `settings` | Open the PySide6 settings window; changes apply manually on save. |
 | `uninstall [--keep-venv] [--purge]` | Restore the wallpaper and remove the installed application. |
 
-Cycle options can only be changed through `init --force` or by editing
-`config.json`. Valid scenes are Aurora, Landscape, Zen, Terminal and
+Cycle options can be changed in the settings window, through `init` or by
+editing `config.json`. There is no automatic rotation between scenes or
+presets. Valid scenes are Aurora, Landscape, Zen, Terminal and
 Blueprint; assets BTC, ETH and SOL; ranges 1H, 24H, 7D and 30D. Width and
 height are output pixels from 320 to 7680. The interval is 1 to 1440 minutes,
 with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
@@ -175,8 +186,10 @@ calls and `--keep-venv` keeps the virtualenv.
 - Tests cover configuration, desktop detection, GNOME/Cinnamon/MATE gsettings
   via a temporary keyfile database, simulated multi-backdrop XFCE and LXQt,
   single-frame rendering, stale frames, locking, backup/restore, CLI, install
-  and core delivery. Actual desktop sessions, login/session shutdown, physical
-  monitors and login-time startup still require manual checks on each desktop.
+  and core delivery, plus the settings window offscreen and the settings/apply
+  path. Actual desktop sessions, the live settings window, login/session
+  shutdown, physical monitors and login-time startup still require manual
+  checks on each desktop.
 - Requests send only the instrument, interval and time bounds to public
   exchanges. No credentials are used. City lookup is local.
 

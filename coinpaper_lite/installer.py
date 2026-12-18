@@ -13,6 +13,7 @@ from . import __version__, service
 from .adapters import AdapterError, detect_desktop
 from .config import DEFAULTS, ConfigError, Paths, load, normalize, save
 from .units import write_units
+from .util import atomic_write
 
 ROOT = Path(__file__).resolve().parents[1]
 PYSIDE_VERSION = "6.12.1"
@@ -45,12 +46,49 @@ def bin_dir(env):
     return Path(env.get("HOME") or str(Path.home())) / ".local/bin"
 
 
+def desktop_entry_path(env):
+    return _data_base(env) / "applications" / "coinpaper-lite-settings.desktop"
+
+
 def default_venv(env):
     return _data_base(env) / "coinpaper-lite-venv"
 
 
 def _sh_quote(value):
     return "'" + str(value).replace("'", "'\"'\"'") + "'"
+
+
+def _desktop_quote(value):
+    value = str(value)
+    if any(char.isspace() or char in "\"'\\`$" for char in value):
+        escaped = (value.replace("\\", "\\\\").replace('"', '\\"')
+                   .replace("`", "\\`").replace("$", "\\$"))
+        return '"' + escaped + '"'
+    return value
+
+
+def desktop_entry(launcher):
+    return "\n".join([
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=Coinpaper Lite Settings",
+        "Name[ru]=Настройки Coinpaper Lite",
+        "Comment=Configure Coinpaper Lite wallpapers",
+        "Comment[ru]=Настройки обоев Coinpaper Lite",
+        "Exec=" + _desktop_quote(launcher) + " settings",
+        "Icon=preferences-desktop-wallpaper",
+        "Terminal=false",
+        "Categories=Settings;DesktopSettings;",
+        "X-Coinpaper-Lite=1",
+        "",
+    ])
+
+
+def _owned_desktop_entry(path):
+    try:
+        return "X-Coinpaper-Lite=1" in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
 
 
 def probe_python(python, env):
@@ -291,6 +329,9 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         collision = True
     if collision and not force:
         raise OSError(f"refusing to overwrite {link} (use --force)")
+    desktop_file = desktop_entry_path(env)
+    if desktop_file.exists() and not force and not _owned_desktop_entry(desktop_file):
+        raise OSError(f"refusing to overwrite {desktop_file} (use --force)")
     target_dir.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
     try:
@@ -309,9 +350,12 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
             link.unlink()
     if not link.is_symlink():
         link.symlink_to(target_link)
+    desktop_file.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write(desktop_file, desktop_entry(target_link).encode(), mode=0o644)
     output(f"Installed {target_dir}")
     output(f"Configuration {paths.config_file}")
     output(f"Units {service_file} {timer_file}")
+    output(f"Desktop entry {desktop_file}")
     status = 0
     if apply:
         first = subprocess.run(
@@ -413,6 +457,9 @@ def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, out
         link.unlink()
     elif link.exists() or link.is_symlink():
         output(f"Kept {link} because it does not point to {target_link}")
+    desktop_file = desktop_entry_path(env)
+    if desktop_file.is_file() and _owned_desktop_entry(desktop_file):
+        desktop_file.unlink()
     if target_dir.exists():
         if target_dir.is_symlink():
             output(f"Refusing to remove symlinked {target_dir}")
