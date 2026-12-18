@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.5
+# Coinpaper Lite · 0.1.0-alpha.6
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.5.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.6.zip` and run as your desktop user:
 
 ```sh
 ./install.sh

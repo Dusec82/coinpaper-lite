@@ -56,7 +56,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("0.1.0-alpha.5", version.stdout)
+        self.assertIn("0.1.0-alpha.6", version.stdout)
         desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
         desktop_text = desktop.read_text()
         self.assertIn("Exec=" + str(launcher) + " settings", desktop_text)

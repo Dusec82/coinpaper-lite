@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.5
+# Coinpaper Lite · 0.1.0-alpha.6
 
 [English](README.md) · [Встроенное ядро](coinpaper_lite/core/origin.json) · [Авторы и лицензии](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ Cinnamon проверен в живом сеансе Linux Mint: установ�
 
 ## Установка и обновление
 
-Распакуйте `coinpaper-lite-0.1.0-alpha.5.zip` и запустите от имени
+Распакуйте `coinpaper-lite-0.1.0-alpha.6.zip` и запустите от имени
 пользователя рабочего стола:
 
 ```sh
