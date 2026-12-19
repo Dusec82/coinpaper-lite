@@ -18,6 +18,16 @@ if [[ ! -x "$helper" || ! -d "$source_dir" || -L "$source_dir" ||
     exit 1
 fi
 
+core_dir=""
+core_parent="$(cd -- "$source_dir/.." && pwd -P)" || exit 1
+if [[ -e "$core_parent/coinpaper-core" ]]; then
+    if [[ ! -d "$core_parent/coinpaper-core" || -L "$core_parent/coinpaper-core" ]]; then
+        printf 'Некорректный путь репозитория Core: %s\n' "$core_parent/coinpaper-core" >&2
+        exit 1
+    fi
+    core_dir="$(cd -- "$core_parent/coinpaper-core" && pwd -P)" || exit 1
+fi
+
 python_bin="/usr/bin/python3"
 [[ -x "$python_bin" ]] || python_bin="$(command -v python3 || true)"
 if [[ -z "$python_bin" ]] || ! "$python_bin" -c 'import PySide6' >/dev/null 2>&1; then
@@ -39,15 +49,48 @@ if "$helper" true >/dev/null 2>&1; then
     helper_ready=1
 fi
 
-run_isolated() {
-    if (( helper_ready )); then
-        "$helper" env QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software "$@"
-        return
+helper_core_ready=0
+if (( helper_ready )) && [[ -n "$core_dir" ]]; then
+    if "$helper" python3 -c 'import os, sys; sys.exit(0 if os.path.isdir("/core") else 1)' \
+            >/dev/null 2>&1; then
+        helper_core_ready=1
     fi
-    if [[ ! -x /usr/bin/bwrap ]]; then
-        printf 'Не найден /usr/bin/bwrap для изолированного запуска\n' >&2
-        return 1
+fi
+
+fallback_available=0
+if [[ -x /usr/bin/bwrap ]]; then
+    fallback_available=1
+fi
+
+use_fallback=0
+sandbox=""
+sandbox_reason=""
+if (( helper_ready )); then
+    if [[ -n "$core_dir" ]] && (( helper_core_ready == 0 )); then
+        if (( fallback_available )); then
+            use_fallback=1
+            sandbox="bwrap-fallback"
+            sandbox_reason="coinpaper-lite-test не предоставляет доступ к Git-объектам Core"
+        else
+            printf 'Штатный помощник не даёт доступ к Core, а резервный bwrap не найден.\n' >&2
+            exit 1
+        fi
+    else
+        sandbox="coinpaper-lite-test"
     fi
+else
+    if (( fallback_available )); then
+        use_fallback=1
+        sandbox="bwrap-fallback"
+        sandbox_reason="coinpaper-lite-test недоступен или не запускается"
+    else
+        printf 'Штатный помощник недоступен, а резервный bwrap не найден.\n' >&2
+        printf 'Запуск тестов без изоляции запрещён.\n' >&2
+        exit 1
+    fi
+fi
+
+run_fallback() {
     local bash_bin
     bash_bin="$(command -v bash)" || return 1
     local -a args=(
@@ -75,6 +118,9 @@ run_isolated() {
     if [[ -e /etc/localtime ]]; then
         args+=(--ro-bind /etc/localtime /etc/localtime)
     fi
+    if [[ -n "$core_dir" ]]; then
+        args+=(--ro-bind "$core_dir" /core)
+    fi
     args+=(
         --ro-bind "$source_dir" /src --dev /dev --proc /proc --tmpfs /tmp
         --chdir /tmp
@@ -87,15 +133,49 @@ run_isolated() {
             done
             cd lite
             exec "$@"
-        ' test env QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software "$@"
+        ' test "$@"
     )
     /usr/bin/bwrap "${args[@]}" </dev/null
 }
 
+run_isolated() {
+    local -a prefix=(env QT_QUICK_BACKEND=software QSG_RHI_BACKEND=software)
+    if [[ -n "$core_dir" ]]; then
+        prefix+=(COINPAPER_CORE_REPO=/core)
+    fi
+    if (( use_fallback )); then
+        run_fallback "${prefix[@]}" "$@"
+    else
+        "$helper" "${prefix[@]}" "$@"
+    fi
+}
+
+if ! run_isolated python3 -c 'import PySide6' >/dev/null 2>&1; then
+    printf 'Не удалось запустить изолированную среду (%s) или в ней отсутствует PySide6.\n' \
+        "$sandbox" >&2
+    exit 1
+fi
+
+lite_version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' \
+    "$repo_dir/coinpaper_lite/__init__.py" | head -n 1)"
+core_version="$("$python_bin" -B -c \
+    'import json, sys; print(json.load(open(sys.argv[1]))["tag"].lstrip("v"))' \
+    "$repo_dir/core.lock" 2>/dev/null || printf 'unknown')"
+commit="$(git -C "$repo_dir" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+started_at="$(date -Is)"
+start_seconds="$(date +%s)"
+
 {
-    printf 'Тесты Coinpaper Lite: %s\n' "$(date -Is)"
+    printf 'Тесты Coinpaper Lite: %s\n' "$started_at"
     printf 'Проект: %s\n' "$repo_dir"
-    printf 'Изоляция: %s\n\n' "$helper"
+    printf 'Coinpaper Lite %s\n' "${lite_version:-unknown}"
+    printf 'Core %s\n' "$core_version"
+    printf 'Commit %s\n' "$commit"
+    printf 'Sandbox %s\n' "$sandbox"
+    if [[ -n "$sandbox_reason" ]]; then
+        printf 'Sandbox reason %s\n' "$sandbox_reason"
+    fi
+    printf '\n'
 } | tee "$log"
 
 status=0
@@ -109,24 +189,80 @@ else
         printf 'Тестовые модули не найдены в %s/tests\n' "$repo_dir" | tee -a "$log"
         status=1
     fi
+    passed=0
+    failed_count=0
+    error_count=0
+    skipped_count=0
+    skipped_details=()
     failed=()
+    output=""
+    module_status=0
+    module_name=""
+    tally_output() {
+        local line status_text
+        while IFS= read -r line; do
+            [[ "$line" =~ ^[^[:space:]]+[[:space:]]+\(.+\)[[:space:]]+\.\.\.[[:space:]]+(.*)$ ]] || continue
+            status_text="${BASH_REMATCH[1]}"
+            case "$status_text" in
+                ok) passed=$((passed + 1)) ;;
+                FAIL) failed_count=$((failed_count + 1)) ;;
+                ERROR) error_count=$((error_count + 1)) ;;
+                skipped*)
+                    skipped_count=$((skipped_count + 1))
+                    skipped_details+=("  - $module_name.${line%% *}: ${status_text#skipped }")
+                    ;;
+            esac
+        done <<< "$1"
+    }
     for test_file in "${test_files[@]}"; do
         module="tests.$(basename -- "$test_file" .py)"
+        module_name="$module"
         printf '\n=== %s ===\n' "$module" | tee -a "$log"
-        run_isolated python3 -B -m unittest "$module" -v 2>&1 | tee -a "$log"
-        module_status=${PIPESTATUS[0]}
+        output="$(run_isolated python3 -B -m unittest "$module" -v 2>&1)"
+        module_status=$?
+        printf '%s\n' "$output" | tee -a "$log"
+        before=$((passed + failed_count + error_count + skipped_count))
+        tally_output "$output"
+        after=$((passed + failed_count + error_count + skipped_count))
+        if (( module_status != 0 )) && (( after == before )); then
+            error_count=$((error_count + 1))
+        fi
         if (( module_status != 0 )); then
             failed+=("$module (код $module_status)")
-            status=1
         fi
     done
-    if (( ${#failed[@]} )); then
-        printf '\nНе прошли:\n' | tee -a "$log"
-        printf '  - %s\n' "${failed[@]}" | tee -a "$log"
+    total=$((passed + failed_count + error_count + skipped_count))
+    if (( failed_count > 0 || error_count > 0 || status != 0 )); then
+        result="FAIL"
+        status=1
+    elif (( skipped_count > 0 )); then
+        result="INCOMPLETE"
+        status=2
+    else
+        result="PASS"
+        status=0
     fi
+    duration=$(( $(date +%s) - start_seconds ))
+    {
+        printf '\nПродолжительность: %d с\n' "$duration"
+        if (( skipped_count > 0 )); then
+            printf '\nПропущено:\n'
+            printf '%s\n' "${skipped_details[@]}"
+        fi
+        if (( ${#failed[@]} > 0 )); then
+            printf '\nНе прошли:\n'
+            printf '  - %s\n' "${failed[@]}"
+        fi
+        printf '\nTOTAL     %d\n' "$total"
+        printf 'PASS      %d\n' "$passed"
+        printf 'FAIL      %d\n' "$failed_count"
+        printf 'ERROR     %d\n' "$error_count"
+        printf 'SKIP      %d\n' "$skipped_count"
+        printf '\nRESULT    %s\n' "$result"
+        printf 'Код завершения: %d\n' "$status"
+        printf 'Отчёт: %s\n' "$log"
+    } | tee -a "$log"
 fi
-
-printf '\nКод завершения: %d\nОтчёт: %s\n' "$status" "$log" | tee -a "$log"
 
 if [[ -t 0 && -t 1 ]]; then
     printf '\nНажмите Enter, чтобы закрыть окно... '

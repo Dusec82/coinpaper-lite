@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -9,7 +10,8 @@ from support import ROOT, tempdir
 
 import delivery
 
-CORE_REPO = ROOT.parent / "coinpaper-core"
+CORE_REPO = Path(os.environ.get("COINPAPER_CORE_REPO",
+                                str(ROOT.parent / "coinpaper-core")))
 ALPHA1 = "v0.1.0-alpha.1"
 ALPHA1_SHA = "80c09bb7ba3625f43894f8502e2a3ad7a7e882ba"
 ALPHA2 = "v0.1.0-alpha.2"

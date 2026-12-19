@@ -215,7 +215,11 @@ python3 -B -m unittest tests.test_cinnamon -v
 
 Double-click `run-tests.sh` or `run-tests.desktop` to run the complete suite.
 The script locates the isolated test environment itself and writes the report
-to `test-report.log`.
+to `test-report.log`. The report lists the Lite and Core versions, the tested
+commit, the sandbox mechanism, the duration and the PASS/FAIL/ERROR/SKIP
+totals. Exit codes are 0 for PASS, 1 for FAIL and 2 for INCOMPLETE (skipped
+checks). When `../coinpaper-core` is present, it is mounted read-only inside
+the sandbox for the Core delivery tests.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
