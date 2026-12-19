@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""Extended live checks for Coinpaper Lite 0.1.0-alpha.9 on XFCE.
+"""Extended live checks for Coinpaper Lite 0.1.0-alpha.10 on XFCE.
 
 The script drives the installed application and XFCE tools, asks the user for
 visual confirmations, logs everything to a file, and pauses the run across a
 real reboot. It checks the settings window, scaling, multiple monitors, sleep,
 reboot/autostart, uninstall and wallpaper restoration.
 
-Run as the desktop user in an XFCE session:
+Copy this script and coinpaper-lite-0.1.0-alpha.10.zip into one directory on
+the XFCE machine, for example ~/Coinpaper-Lite-XFCE-Test/. If another version
+is installed, remove it first with `~/.local/bin/coinpaper-lite uninstall`.
+Then run as the desktop user in an XFCE session:
+    cd ~/Coinpaper-Lite-XFCE-Test
     python3 -B xfce-extended-test.py
+Or pass the archive path:
+    python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.10.zip
+After the reboot requested by the script, log into XFCE and run the same
+command again from the same directory. Keep
+~/coinpaper-lite-xfce-extended.state.json; the log is written to
+~/coinpaper-lite-xfce-extended.log.
 """
 import argparse
 import hashlib
@@ -22,8 +32,8 @@ import tempfile
 import time
 import zipfile
 
-VERSION = "0.1.0-alpha.9"
-DEFAULT_ARCHIVE = "coinpaper-lite-0.1.0-alpha.9.zip"
+VERSION = "0.1.0-alpha.10"
+DEFAULT_ARCHIVE = "coinpaper-lite-0.1.0-alpha.10.zip"
 
 
 class CheckError(RuntimeError):
@@ -31,13 +41,13 @@ class CheckError(RuntimeError):
 
 
 class Log:
-    def __init__(self, path):
+    def __init__(self, path, passed=0, failed=0, skipped=0):
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.stream = self.path.open("a", encoding="utf-8")
-        self.passed = 0
-        self.failed = 0
-        self.skipped = 0
+        self.passed = passed
+        self.failed = failed
+        self.skipped = skipped
 
     def _write(self, line):
         print(line, flush=True)
@@ -64,6 +74,18 @@ class Log:
 
     def section(self, title):
         self._write("\n=== " + title + " ===")
+
+    def counts(self):
+        return {"passed": self.passed, "failed": self.failed,
+                "skipped": self.skipped}
+
+    def restore_counts(self, counts):
+        if not isinstance(counts, dict):
+            return
+        for key in ("passed", "failed", "skipped"):
+            value = counts.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                setattr(self, key, value)
 
     def close(self):
         self.stream.close()
@@ -444,7 +466,7 @@ def check_environment(log, env):
 
 
 def ensure_alpha9(log, paths, archive_arg, script_dir):
-    log.section("Установка и состояние alpha.9")
+    log.section("Установка и состояние alpha.10")
     version = lite_version(paths)
     if version is not None:
         if VERSION not in version:
@@ -452,12 +474,12 @@ def ensure_alpha9(log, paths, archive_arg, script_dir):
                 f"установлена другая версия ({version}); сначала удалите её "
                 f"командой {paths.lite} uninstall")
         log.info(f"Уже установлена: {version}")
-        log.ok("alpha.9 уже установлена")
+        log.ok("alpha.10 уже установлена")
         return
     archive = find_archive(archive_arg, script_dir)
     if archive is None or not archive.is_file():
         raise CheckError(
-            "не найден архив alpha.9. Укажите --archive путь/к/coinpaper-lite-"
+            "не найден архив alpha.10. Укажите --archive путь/к/coinpaper-lite-"
             + VERSION + ".zip")
     verify_archive_checksum(archive, log)
     before = xfce_snapshot()
@@ -479,7 +501,7 @@ def ensure_alpha9(log, paths, archive_arg, script_dir):
     version = lite_version(paths)
     if version is None or VERSION not in version:
         raise CheckError(f"после установки версия не совпала: {version!r}")
-    log.ok(f"alpha.9 установлена: {version}")
+    log.ok(f"alpha.10 установлена: {version}")
     backup = read_json(paths.backup)
     entries = backup.get("state", {}).get("entries")
     if backup.get("desktop") != "xfce" or not isinstance(entries, list):
@@ -674,10 +696,12 @@ def stage_sleep(log, paths, wait_timeout):
             log.fail("после сна обои XFCE: " + problem)
     else:
         log.ok("после сна обои XFCE указывают на current.png")
-    if ask_yes("После пробуждения обои видны, время и подпись биржи не обрезаны?"):
-        log.ok("вид обоев после пробуждения подтверждён")
+    if ask_yes("После пробуждения обои видны, данные котировки обновились "
+               "(время и цена не прежние), время и подпись биржи не обрезаны?"):
+        log.ok("вид обоев и обновление данных после пробуждения подтверждены")
     else:
-        log.fail("вид обоев после пробуждения не подтверждён")
+        log.fail("вид обоев или обновление данных после пробуждения "
+                 "не подтверждены")
 
 
 def stage_before_reboot(log, paths, state, state_path):
@@ -693,6 +717,7 @@ def stage_before_reboot(log, paths, state, state_path):
         "phase": "await_reboot",
         "stats_before_reboot": lines_before,
         "boot_id": boot_id(),
+        "counts": log.counts(),
     })
     save_state(state_path, state)
     log.info(f"Сохранено состояние для продолжения после перезагрузки: {state_path}")
@@ -722,8 +747,8 @@ def stage_after_reboot(log, paths, state, wait_timeout):
     version = lite_version(paths)
     if version is None or VERSION not in version:
         log.fail(f"после перезагрузки версия не совпала: {version!r}")
-        raise CheckError("alpha.9 не найдена после перезагрузки")
-    log.ok("после перезагрузки alpha.9 установлена")
+        raise CheckError("alpha.10 не найдена после перезагрузки")
+    log.ok("после перезагрузки alpha.10 установлена")
     require_timer(log, paths, require_enabled=True)
     if not paths.current_png.is_file():
         log.fail("после перезагрузки отсутствует current.png")
@@ -740,10 +765,12 @@ def stage_after_reboot(log, paths, state, wait_timeout):
                         what="цикл после перезагрузки")
     log.ok("после перезагрузки таймер выполнил успешный цикл: "
            + str(record.get("time", "")))
-    if ask_yes("После перезагрузки обои видны, время и подпись биржи не обрезаны?"):
-        log.ok("вид обоев после перезагрузки подтверждён")
+    if ask_yes("После перезагрузки обои видны, данные котировки обновились "
+               "после входа в XFCE, время и подпись биржи не обрезаны?"):
+        log.ok("вид обоев и обновление данных после перезагрузки подтверждены")
     else:
-        log.fail("вид обоев после перезагрузки не подтверждён")
+        log.fail("вид обоев или обновление данных после перезагрузки "
+                 "не подтверждены")
 
 
 def stage_uninstall(log, paths, state, state_path, config_save):
@@ -861,12 +888,12 @@ def print_summary(log, result):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Расширенная живая проверка Coinpaper Lite alpha.9 в XFCE: "
+        description="Расширенная живая проверка Coinpaper Lite alpha.10 в XFCE: "
                     "окно настроек, масштабирование, два монитора, сон, "
                     "перезагрузка, удаление и возврат обоев.")
     parser.add_argument(
         "--archive",
-        help="путь к coinpaper-lite-0.1.0-alpha.9.zip, если alpha.9 ещё не установлена")
+        help="путь к coinpaper-lite-0.1.0-alpha.10.zip, если alpha.10 ещё не установлена")
     parser.add_argument(
         "--log", default=str(Path.home() / "coinpaper-lite-xfce-extended.log"),
         help="файл лога (по умолчанию ~/coinpaper-lite-xfce-extended.log)")
@@ -880,7 +907,7 @@ def parse_args(argv):
         help="ожидание цикла таймера в секундах (по умолчанию 180)")
     parser.add_argument(
         "--keep-installed", action="store_true",
-        help="не удалять alpha.9 и не восстанавливать исходный config.json в конце")
+        help="не удалять alpha.10 и не восстанавливать исходный config.json в конце")
     return parser.parse_args(argv)
 
 
@@ -892,7 +919,7 @@ def main(argv=None):
     config_save = state_path.with_name(state_path.stem + ".config.json.bak")
     log = Log(args.log)
     log._write("")
-    log._write("=== Расширенная проверка Coinpaper Lite alpha.9 в XFCE ===")
+    log._write("=== Расширенная проверка Coinpaper Lite alpha.10 в XFCE ===")
     log.info("Лог: " + str(log.path))
     log.info("Файл состояния: " + str(state_path))
     result = "FAIL"
@@ -900,6 +927,7 @@ def main(argv=None):
         check_environment(log, env)
         state = prepare_state(log, paths, state_path, config_save,
                               args.keep_installed)
+        log.restore_counts(state.get("counts"))
         phase = state.get("phase")
         if phase == "await_reboot":
             outcome = stage_after_reboot(log, paths, state, args.wait_timeout)
@@ -908,6 +936,7 @@ def main(argv=None):
                 print_summary(log, result)
                 return 2
             state["phase"] = "final"
+            state["counts"] = log.counts()
             save_state(state_path, state)
             phase = "final"
         if phase in ("pre", None):
@@ -926,7 +955,7 @@ def main(argv=None):
             time.sleep(2)
         if state.get("phase") == "final":
             if state.get("keep_installed") or args.keep_installed:
-                log.info("alpha.9 оставлена установленной (--keep-installed); "
+                log.info("alpha.10 оставлена установленной (--keep-installed); "
                          "удаление и возврат обоев не выполнялись")
                 log.warn(f"Исходный config.json сохранён в {config_save}")
                 result = "INCOMPLETE"

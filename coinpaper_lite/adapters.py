@@ -180,6 +180,15 @@ class XfceAdapter:
     def _style_property(prop):
         return prop[:-len("last-image")] + "image-style"
 
+    def _set_image(self, prop, image):
+        if self._get(prop) == image:
+            # xfdesktop ignores overwriting the same path. Reset the property first
+            # so the value change forces it to reload the rendered image.
+            self._set(prop, "string", "")
+        self._set(prop, "string", image)
+        if self._get(prop) != image:
+            raise AdapterError("XFCE did not apply " + prop)
+
     def capture_backup(self):
         properties = self._properties()
         last_images = self._last_images(properties)
@@ -203,7 +212,7 @@ class XfceAdapter:
             raise AdapterError("XFCE has no /backdrop properties to change")
         image = str(Path(image).resolve())
         for prop in last_images:
-            self._set(prop, "string", image)
+            self._set_image(prop, image)
             style = self._style_property(prop)
             self._set(style, "int", self.STYLE_ZOOMED, create=style not in properties)
 
@@ -214,7 +223,7 @@ class XfceAdapter:
         properties = set(self._properties())
         for entry in entries:
             prop = entry["property"]
-            self._set(prop, "string", entry["value"])
+            self._set_image(prop, entry["value"])
             style = entry["style_property"]
             if entry.get("style") is None:
                 if style in properties:

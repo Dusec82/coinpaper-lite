@@ -89,6 +89,7 @@ from pathlib import Path
 state = Path(os.environ["FAKE_XFCONF_STATE"])
 data = json.loads(state.read_text()) if state.exists() else {"props": {}}
 props = data["props"]
+writes = data.setdefault("writes", [])
 args = sys.argv[1:]
 channel = prop = typ = value = None
 remove = list_ = create = False
@@ -126,6 +127,7 @@ elif typ is not None and value is not None:
         sys.stderr.write(f'Property "{prop}" already exists.\\n')
         sys.exit(1)
     props[prop] = {"type": typ, "value": int(value) if typ == "int" else value}
+    writes.append({"property": prop, "value": value})
 elif prop is not None:
     if prop not in props:
         sys.exit(1)
@@ -150,7 +152,11 @@ state.write_text(json.dumps(data))
         return json.loads(self.state.read_text())["props"]
 
     def write_props(self, props):
-        self.state.write_text(json.dumps({"props": props}))
+        self.state.write_text(json.dumps({"props": props, "writes": []}))
+
+    def writes(self, prop):
+        return [item["value"] for item in json.loads(self.state.read_text())["writes"]
+                if item["property"] == prop]
 
     def test_apply_restore_multiple_backdrops(self):
         first = "/backdrop/screen0/monitor0/workspace0/last-image"
@@ -181,6 +187,27 @@ state.write_text(json.dumps(data))
             self.assertEqual(restored[style], {"type": "int", "value": 4})
             self.assertEqual(restored[second]["value"], "/old/b.png")
             self.assertNotIn(second.replace("last-image", "image-style"), restored)
+
+    def test_reapply_and_restore_same_path_refresh_xfce(self):
+        first = "/backdrop/screen0/monitor0/workspace0/last-image"
+        style = "/backdrop/screen0/monitor0/workspace0/image-style"
+        image = self.base / "current.png"
+        image.write_bytes(b"png")
+        self.write_props({
+            first: {"type": "string", "value": str(image.resolve())},
+            style: {"type": "int", "value": 4},
+        })
+        with environ(self.env):
+            adapter = adapter_for("xfce")
+            record = backup_record(adapter)
+            adapter.apply(image)
+            self.assertEqual(self.writes(first),
+                             ["", str(image.resolve())])
+            self.assertEqual(self.props()[first]["value"], str(image.resolve()))
+            adapter.restore(record["state"])
+            self.assertEqual(self.writes(first)[-2:],
+                             ["", str(image.resolve())])
+            self.assertEqual(self.props()[first]["value"], str(image.resolve()))
 
     def test_no_backdrop_properties(self):
         self.write_props({})

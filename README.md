@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.9
+# Coinpaper Lite · 0.1.0-alpha.10
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -34,7 +34,7 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.9.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.10.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -162,7 +162,7 @@ application.
 | GNOME | `org.gnome.desktop.background` `picture-uri` and, when present, `picture-uri-dark` | Previous raw values of both keys |
 | Cinnamon | `org.cinnamon.desktop.background` `picture-uri` | Previous value |
 | MATE | `org.mate.background` `picture-filename` | Previous value |
-| XFCE | Every `/backdrop/.../last-image` property, plus `image-style` set to zoomed (5), creating it when absent | Previous image path and style for each property; a missing style is removed on restore |
+| XFCE | Every `/backdrop/.../last-image` property, plus `image-style` set to zoomed (5), creating it when absent; when the path is unchanged, the property is reset to an empty string first so xfdesktop reloads the overwritten image | Previous image path and style for each property; a missing style is removed on restore |
 | LXQt | `pcmanfm-qt --set-wallpaper=FILE` | The whole `pcmanfm-qt/lxqt/settings.conf` file, or the system wallpaper when the user file was absent; restore notifies the running desktop and restores the file or its absence |
 
 The same image is used for every monitor. Per-screen scenes and images are
@@ -231,13 +231,55 @@ totals. Exit codes are 0 for PASS, 1 for FAIL and 2 for INCOMPLETE (skipped
 checks). When `../coinpaper-core` is present, it is mounted read-only inside
 the sandbox for the Core delivery tests.
 
-`xfce-extended-test.py` is the extended live check for XFCE after the basic
-desktop kit: it installs alpha.9 when needed, drives the settings window and
-one-minute timer interval, records scaling and multi-monitor confirmations,
-runs a real suspend and reboot (resuming from a state file), then uninstalls
-alpha.9 and verifies wallpaper restoration. Run it as the desktop user in an
-XFCE session with `python3 -B xfce-extended-test.py`; the log is written to
-`~/coinpaper-lite-xfce-extended.log`.
+### Extended XFCE live check
+
+The XFCE check needs two files from the Lite repository:
+
+- `dist/coinpaper-lite-0.1.0-alpha.10.zip` — the application archive;
+- `xfce-extended-test.py` — the extended check script.
+
+Copy both files into one directory on the XFCE machine, for example
+`~/Coinpaper-Lite-XFCE-Test/`. The script looks for the archive in
+`~/Coinpaper-Lite-XFCE-Test/`, the home directory, its own directory and the
+current directory; pass another path with `--archive`.
+
+If another version (for example alpha.9) is installed, remove it first:
+
+```sh
+~/.local/bin/coinpaper-lite uninstall
+```
+
+Then run the check as the desktop user in an XFCE session:
+
+```sh
+cd ~/Coinpaper-Lite-XFCE-Test
+python3 -B xfce-extended-test.py
+```
+
+If the archive is elsewhere:
+`python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.10.zip`.
+
+Sequence:
+
+1. The script checks the environment, installs alpha.10 and saves the original
+   wallpaper.
+2. In the settings window set the interval to 1 minute (if it is already 1,
+   change the scene), click “Save and apply” and close the window.
+3. During the scaling check, change the scale in XFCE settings if needed and
+   confirm that the wallpaper is visible.
+4. The script suspends the computer; wake it and confirm that the wallpaper is
+   visible and the quote data updated — the time and price are new, not the
+   previous ones.
+5. The script requests a reboot. After logging back into XFCE, open a terminal
+   in the same directory and run the same command
+   `python3 -B xfce-extended-test.py` again.
+6. The script detects the new boot, checks the timer cycle and data update,
+   then uninstalls alpha.10 and restores the previous wallpaper.
+
+Do not delete `~/coinpaper-lite-xfce-extended.state.json` between reboots: the
+script resumes from it. The log is written to
+`~/coinpaper-lite-xfce-extended.log`; copy that file from the test machine for
+the report.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
