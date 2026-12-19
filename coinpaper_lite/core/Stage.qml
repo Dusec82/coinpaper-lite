@@ -9,6 +9,7 @@ Item {
     property var city: null
     property bool motion: true
     property bool centerQuoteTime: false
+    property int exchangeBottomMargin: Math.round(height * .021)
     property bool suspended: false
     property bool resuming: false
     property double sceneTime: 0
@@ -80,7 +81,7 @@ Item {
         objectName: "exchangeLabel"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Math.round(stage.height*.021)
+        anchors.bottomMargin: stage.exchangeBottomMargin
         z: 2
         text: stage.front.snapshot ? stage.front.snapshot.exchange : ""
         textFormat: Text.PlainText

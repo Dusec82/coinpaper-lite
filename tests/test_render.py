@@ -25,6 +25,36 @@ class RenderTest(unittest.TestCase):
         options.update(updates)
         return render_snapshot(self.base / name, **options)
 
+    def test_exchange_label_clears_desktop_panel(self):
+        from PySide6.QtCore import QObject, QUrl
+        from PySide6.QtQuick import QQuickView
+        from coinpaper_lite.render import CORE, QML, _application
+
+        _application()
+        view = QQuickView()
+        self.addCleanup(view.deleteLater)
+        view.setSource(QUrl.fromLocalFile(str(QML)))
+        stage = view.rootObject()
+        self.assertIsNotNone(stage, view.errors())
+        for key, value in (("motion", False), ("city", self.city),
+                           ("inputAssets", (CORE / "assets.json").read_text()),
+                           ("inputRows", json.dumps(self.snapshot))):
+            self.assertTrue(stage.setProperty(key, value))
+        label = stage.findChild(QObject, "exchangeLabel")
+        self.assertIsNotNone(label)
+        self.assertEqual(label.property("text"), "Coinbase")
+        for scene in ("Aurora", "Landscape", "Zen", "Terminal", "Blueprint"):
+            stage.setProperty("mode", scene)
+            self.assertEqual(stage.property("displayed"), scene)
+            for width, height in ((1280, 720), (1920, 1080), (3840, 2160)):
+                with self.subTest(scene=scene, height=height):
+                    stage.setWidth(width)
+                    stage.setHeight(height)
+                    margin = height - label.y() - label.height()
+                    self.assertGreaterEqual(margin * 720 / height, 54 - 0.5)
+                    self.assertLessEqual(margin, height * .08)
+                    self.assertAlmostEqual(label.x() + label.width() / 2, width / 2, delta=1)
+
     def test_render_frame(self):
         result = self.render("frame.png")
         self.assertEqual((result["width"], result["height"]), (640, 360))

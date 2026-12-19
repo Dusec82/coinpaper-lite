@@ -4,6 +4,8 @@ import "core/Market.js" as Market
 
 Stage {
     id: wallpaper
+    // Static frames may be scaled by the desktop. Leave 54 px at 720p for a 48 px panel.
+    exchangeBottomMargin: Math.round(height * .075)
     property string inputAssets
     property string inputRows
     property string symbol: "BTC"

@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.7
+# Coinpaper Lite · 0.1.0-alpha.8
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.7.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.8.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -130,6 +130,9 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 3. The core Qt Quick scene renders a single static frame (`motion: false`) at
    the configured size in an offscreen Qt window. The city comes from the
    offline index. Data older than 15 minutes is marked as stale by the scene.
+   The exchange label sits 7.5% of the frame height above the bottom edge
+   to leave room for a desktop panel. Match the frame and screen aspect ratios
+   to avoid cropping.
 4. The PNG is written atomically to `$XDG_STATE_HOME/coinpaper-lite/current.png`
    (default `~/.local/state/coinpaper-lite/current.png`).
 5. Before the first apply, the adapter snapshots the previous wallpaper into

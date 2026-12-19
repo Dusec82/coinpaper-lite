@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.7
+# Coinpaper Lite · 0.1.0-alpha.8
 
 [English](README.md) · [Встроенное ядро](coinpaper_lite/core/origin.json) · [Авторы и лицензии](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ Cinnamon проверен в живом сеансе Linux Mint: установ�
 
 ## Установка и обновление
 
-Распакуйте `coinpaper-lite-0.1.0-alpha.7.zip` и запустите от имени
+Распакуйте `coinpaper-lite-0.1.0-alpha.8.zip` и запустите от имени
 пользователя рабочего стола:
 
 ```sh
@@ -132,6 +132,9 @@ Aurora, Landscape, Zen, Terminal и Blueprint; активы BTC, ETH и SOL; д�
 3. Сцена Qt Quick ядра рисует один статичный кадр (`motion: false`) заданного
    размера во внеэкранном окне Qt. Город берётся из локального справочника.
    Данные старше 15 минут сцена помечает как устаревшие.
+   Отступ подписи биржи от нижнего края равен 7,5% высоты кадра, чтобы
+   оставить место для панели. Для защиты от обрезки выбирайте пропорции
+   кадра, совпадающие с пропорциями экрана.
 4. PNG атомарно записывается в
    `$XDG_STATE_HOME/coinpaper-lite/current.png` (по умолчанию
    `~/.local/state/coinpaper-lite/current.png`).

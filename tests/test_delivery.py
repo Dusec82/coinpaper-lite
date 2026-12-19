@@ -14,6 +14,7 @@ ALPHA1 = "v0.1.0-alpha.1"
 ALPHA1_SHA = "80c09bb7ba3625f43894f8502e2a3ad7a7e882ba"
 ALPHA2 = "v0.1.0-alpha.2"
 ALPHA2_SHA = "9595b654d597da2b0e60ff5ae3f008b06c6c9796"
+CURRENT = ("v0.1.1-alpha.1", "f6ef2a5f58458523faa396e1d422260d729921e0")
 STABLE = ("v0.1.0", "923214f2616c45e850d37b888d596a8f38abae88")
 
 
@@ -31,7 +32,7 @@ class DeliveryTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def test_pin_and_git_original(self):
-        self.assertEqual(delivery.pinned(), STABLE)
+        self.assertEqual(delivery.pinned(), CURRENT)
         self.assertEqual(delivery.check(), delivery.FILES)
         self.assertEqual(len(delivery.FILES), 27)
         delivery.verify(CORE_REPO)
@@ -71,13 +72,15 @@ class DeliveryTest(unittest.TestCase):
             delivery.update(CORE_REPO, "v9.9.9", ALPHA2_SHA)
         delivery.update(CORE_REPO, *STABLE)
         self.assertEqual(delivery.pinned(), STABLE)
+        delivery.update(CORE_REPO, *CURRENT)
+        self.assertEqual(delivery.pinned(), CURRENT)
         delivery.verify(CORE_REPO)
 
     def test_bad_update_keeps_tree(self):
         before = (self.core / "Stage.qml").read_bytes()
         with self.assertRaises(ValueError):
             delivery.update(CORE_REPO, ALPHA1, "0" * 40)
-        self.assertEqual(delivery.pinned(), STABLE)
+        self.assertEqual(delivery.pinned(), CURRENT)
         self.assertEqual((self.core / "Stage.qml").read_bytes(), before)
 
 
