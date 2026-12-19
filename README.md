@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.10
+# Coinpaper Lite · 0.1.0-alpha.11
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -34,7 +34,7 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.10.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.11.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -132,9 +132,10 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 
 1. A non-blocking lock in the state directory prevents overlapping timer runs.
 2. Coinpaper Core requests the selected pair from Coinbase, then Kraken or
-   Bitstamp on failure. `--offline` or a failed refresh falls back to the last
-   valid cache snapshot. Without a usable snapshot the previous wallpaper is
-   left unchanged and the error is logged.
+   Bitstamp on failure. After 5 minutes without reported trading volume it
+   tries the next exchange. `--offline` or a failed refresh falls back to the
+   last valid cache snapshot. Without a usable snapshot the previous wallpaper
+   is left unchanged and the error is logged.
 3. The core Qt Quick scene renders a single static frame (`motion: false`) at
    the configured size in an offscreen Qt window. The city comes from the
    offline index. Data older than 15 minutes is marked as stale by the scene.
@@ -144,7 +145,8 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 4. The PNG is written atomically to `$XDG_STATE_HOME/coinpaper-lite/current.png`
    (default `~/.local/state/coinpaper-lite/current.png`).
 5. Before the first apply, the adapter snapshots the previous wallpaper into
-   `backup.json`. Later cycles never overwrite that snapshot.
+   `backup.json`. Later cycles keep that snapshot; XFCE only appends entries
+   for monitors that appear later, without overwriting existing entries.
 6. The desktop adapter sets the new image. On error the backup is kept so
    `restore` can still be repeated.
 7. One JSON line is appended to `stats.jsonl` with render time, total time,
@@ -162,7 +164,7 @@ application.
 | GNOME | `org.gnome.desktop.background` `picture-uri` and, when present, `picture-uri-dark` | Previous raw values of both keys |
 | Cinnamon | `org.cinnamon.desktop.background` `picture-uri` | Previous value |
 | MATE | `org.mate.background` `picture-filename` | Previous value |
-| XFCE | Every `/backdrop/.../last-image` property, plus `image-style` set to zoomed (5), creating it when absent; when the path is unchanged, the property is reset to an empty string first so xfdesktop reloads the overwritten image | Previous image path and style for each property; a missing style is removed on restore |
+| XFCE | Every existing `/backdrop/.../last-image` property, plus a property for each active monitor from `xrandr --listmonitors` that has none, with `image-style` set to zoomed (5), creating missing properties; when the path is unchanged, the property is reset to an empty string first so xfdesktop reloads the overwritten image | Previous image path and style for each property; properties that did not exist before are removed on restore; when a monitor appears later, its existing values or absence are added to `backup.json` before the next apply |
 | LXQt | `pcmanfm-qt --set-wallpaper=FILE` | The whole `pcmanfm-qt/lxqt/settings.conf` file, or the system wallpaper when the user file was absent; restore notifies the running desktop and restores the file or its absence |
 
 The same image is used for every monitor. Per-screen scenes and images are
@@ -205,9 +207,10 @@ virtualenv.
   refresh added about half a second to the wall time. Zen, Terminal and
   Blueprint stayed near 0.6 s CPU at 1920×1080.
 - Tests cover configuration, desktop detection, GNOME/Cinnamon/MATE gsettings
-  via a temporary keyfile database, simulated multi-backdrop XFCE and LXQt,
-  single-frame rendering, stale frames, locking, backup/restore, CLI, install
-  and core delivery, plus the settings window offscreen and the settings/apply
+  via a temporary keyfile database, simulated multi-backdrop XFCE including
+  monitors connected after the backup, LXQt, single-frame rendering, stale
+  frames, locking, backup/restore, CLI, install and core delivery, extended
+  script helpers, plus the settings window offscreen and the settings/apply
   path. Actual desktop sessions, the live settings window, login/session
   shutdown, physical monitors and login-time startup still require manual
   checks on each desktop.
@@ -235,7 +238,7 @@ the sandbox for the Core delivery tests.
 
 The XFCE check needs two files from the Lite repository:
 
-- `dist/coinpaper-lite-0.1.0-alpha.10.zip` — the application archive;
+- `dist/coinpaper-lite-0.1.0-alpha.11.zip` — the application archive;
 - `xfce-extended-test.py` — the extended check script.
 
 Copy both files into one directory on the XFCE machine, for example
@@ -257,24 +260,31 @@ python3 -B xfce-extended-test.py
 ```
 
 If the archive is elsewhere:
-`python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.10.zip`.
+`python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.11.zip`.
 
 Sequence:
 
-1. The script checks the environment, installs alpha.10 and saves the original
+1. The script checks the environment, installs alpha.11 and saves the original
    wallpaper.
 2. In the settings window set the interval to 1 minute (if it is already 1,
    change the scene), click “Save and apply” and close the window.
-3. During the scaling check, change the scale in XFCE settings if needed and
-   confirm that the wallpaper is visible.
-4. The script suspends the computer; wake it and confirm that the wallpaper is
+3. During the scaling check, change the scale in XFCE display or appearance
+   settings. The script compares monitor modes, scaling factor and DPI before
+   and after; unchanged parameters are reported as FAIL. Confirm that the
+   wallpaper is visible.
+4. For two displays, connect a second monitor before or during the scaling
+   check. If it has no backdrop properties yet, the script waits for the next
+   timer cycle, verifies its `current.png` properties and that `backup.json`
+   reserves its original state, then asks you to confirm visibility on both
+   screens. With one monitor this check is skipped.
+5. The script suspends the computer; wake it and confirm that the wallpaper is
    visible and the quote data updated — the time and price are new, not the
    previous ones.
-5. The script requests a reboot. After logging back into XFCE, open a terminal
+6. The script requests a reboot. After logging back into XFCE, open a terminal
    in the same directory and run the same command
    `python3 -B xfce-extended-test.py` again.
-6. The script detects the new boot, checks the timer cycle and data update,
-   then uninstalls alpha.10 and restores the previous wallpaper.
+7. The script detects the new boot, checks the timer cycle and data update,
+   then uninstalls alpha.11 and restores the previous wallpaper.
 
 Do not delete `~/coinpaper-lite-xfce-extended.state.json` between reboots: the
 script resumes from it. The log is written to

@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Extended live checks for Coinpaper Lite 0.1.0-alpha.10 on XFCE.
+"""Extended live checks for Coinpaper Lite 0.1.0-alpha.11 on XFCE.
 
 The script drives the installed application and XFCE tools, asks the user for
 visual confirmations, logs everything to a file, and pauses the run across a
 real reboot. It checks the settings window, scaling, multiple monitors, sleep,
 reboot/autostart, uninstall and wallpaper restoration.
 
-Copy this script and coinpaper-lite-0.1.0-alpha.10.zip into one directory on
+Copy this script and coinpaper-lite-0.1.0-alpha.11.zip into one directory on
 the XFCE machine, for example ~/Coinpaper-Lite-XFCE-Test/. If another version
 is installed, remove it first with `~/.local/bin/coinpaper-lite uninstall`.
 Then run as the desktop user in an XFCE session:
     cd ~/Coinpaper-Lite-XFCE-Test
     python3 -B xfce-extended-test.py
 Or pass the archive path:
-    python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.10.zip
+    python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.11.zip
 After the reboot requested by the script, log into XFCE and run the same
 command again from the same directory. Keep
 ~/coinpaper-lite-xfce-extended.state.json; the log is written to
@@ -32,8 +32,8 @@ import tempfile
 import time
 import zipfile
 
-VERSION = "0.1.0-alpha.10"
-DEFAULT_ARCHIVE = "coinpaper-lite-0.1.0-alpha.10.zip"
+VERSION = "0.1.0-alpha.11"
+DEFAULT_ARCHIVE = "coinpaper-lite-0.1.0-alpha.11.zip"
 
 
 class CheckError(RuntimeError):
@@ -265,14 +265,31 @@ def xfce_entry_lines(entries):
 
 
 def snapshot_matches(expected, actual):
-    def normalized(entries):
-        return sorted(
-            (entry["property"], entry["value"], entry["style_property"], entry["style"])
-            for entry in entries)
-    return normalized(expected) == normalized(actual)
+    expected_present = {
+        entry["property"]: entry for entry in expected
+        if entry.get("value") is not None
+    }
+    actual_by_property = {entry["property"]: entry for entry in actual}
+    if set(expected_present) != set(actual_by_property):
+        return False
+    for prop, expected_entry in expected_present.items():
+        actual_entry = actual_by_property[prop]
+        for key in ("value", "style_property", "style"):
+            if expected_entry.get(key) != actual_entry.get(key):
+                return False
+    return True
 
 
-def xfce_applied_errors(entries):
+def monitor_entries_missing(monitors, entries):
+    missing = []
+    for monitor in monitors:
+        marker = f"/monitor{monitor}/"
+        if not any(marker in entry["property"] for entry in entries):
+            missing.append(monitor)
+    return missing
+
+
+def xfce_applied_errors(entries, monitors=None):
     if not entries:
         return ["в XFCE нет свойств /backdrop/.../last-image"]
     problems = []
@@ -281,6 +298,9 @@ def xfce_applied_errors(entries):
             problems.append(f"{entry['property']} = {entry['value']}")
         if entry["style"] != "5":
             problems.append(f"{entry['style_property']} = {entry['style']}")
+    if monitors:
+        for monitor in monitor_entries_missing(monitors, entries):
+            problems.append(f"нет свойства backdrop для активного монитора {monitor}")
     return problems
 
 
@@ -315,6 +335,33 @@ def screen_summary(env):
         value = xfconf_xsettings(key)
         if value is not None:
             parts.append(f"xsettings {key}={value}")
+    return "; ".join(parts)
+
+
+def scaling_metrics(env):
+    metrics = {
+        "monitors": sorted(active_monitors()),
+        "modes": [],
+    }
+    result = capture(["xrandr", "--current"])
+    if result.returncode == 0:
+        modes = []
+        for line in result.stdout.splitlines():
+            if "*" in line and "x" in line:
+                modes.append(" ".join(line.split()[:2]))
+        metrics["modes"] = sorted(modes)
+    for key in ("/Gdk/WindowScalingFactor", "/Xft/DPI"):
+        metrics[key] = xfconf_xsettings(key)
+    return metrics
+
+
+def scaling_description(metrics):
+    parts = [
+        "мониторы: " + (", ".join(metrics.get("monitors") or []) or "нет"),
+        "режимы: " + (", ".join(metrics.get("modes") or []) or "нет"),
+    ]
+    for key in ("/Gdk/WindowScalingFactor", "/Xft/DPI"):
+        parts.append(f"{key}={metrics.get(key)}")
     return "; ".join(parts)
 
 
@@ -466,7 +513,7 @@ def check_environment(log, env):
 
 
 def ensure_alpha9(log, paths, archive_arg, script_dir):
-    log.section("Установка и состояние alpha.10")
+    log.section("Установка и состояние alpha.11")
     version = lite_version(paths)
     if version is not None:
         if VERSION not in version:
@@ -474,12 +521,12 @@ def ensure_alpha9(log, paths, archive_arg, script_dir):
                 f"установлена другая версия ({version}); сначала удалите её "
                 f"командой {paths.lite} uninstall")
         log.info(f"Уже установлена: {version}")
-        log.ok("alpha.10 уже установлена")
+        log.ok("alpha.11 уже установлена")
         return
     archive = find_archive(archive_arg, script_dir)
     if archive is None or not archive.is_file():
         raise CheckError(
-            "не найден архив alpha.10. Укажите --archive путь/к/coinpaper-lite-"
+            "не найден архив alpha.11. Укажите --archive путь/к/coinpaper-lite-"
             + VERSION + ".zip")
     verify_archive_checksum(archive, log)
     before = xfce_snapshot()
@@ -501,7 +548,7 @@ def ensure_alpha9(log, paths, archive_arg, script_dir):
     version = lite_version(paths)
     if version is None or VERSION not in version:
         raise CheckError(f"после установки версия не совпала: {version!r}")
-    log.ok(f"alpha.10 установлена: {version}")
+    log.ok(f"alpha.11 установлена: {version}")
     backup = read_json(paths.backup)
     entries = backup.get("state", {}).get("entries")
     if backup.get("desktop") != "xfce" or not isinstance(entries, list):
@@ -520,7 +567,7 @@ def check_installed_basics(log, paths):
         raise CheckError(f"не найден {paths.current_png}")
     if not paths.desktop_entry.is_file():
         raise CheckError(f"не найден ярлык настроек {paths.desktop_entry}")
-    problems = xfce_applied_errors(xfce_snapshot())
+    problems = xfce_applied_errors(xfce_snapshot(), active_monitors())
     if problems:
         raise CheckError("обои XFCE не указывают на current.png: " + "; ".join(problems))
 
@@ -592,26 +639,47 @@ def stage_scaling(log, paths):
     if not ask_yes("Проверить масштабирование сейчас? (n — пропустить)", default=True):
         log.skip("масштабирование пропущено пользователем")
         return
-    screens = 0
+    previous = scaling_metrics(os.environ)
+    log.info("Параметры масштабирования до изменения: "
+             + scaling_description(previous))
     while True:
-        screens += 1
         log.info("Откройте настройки дисплея/оформления XFCE, выберите доступный "
                  "масштаб (например 125% или 150%).")
         wait_enter("После изменения масштаба нажмите Enter")
         summary = screen_summary(os.environ)
+        current = scaling_metrics(os.environ)
         log.info("Параметры экрана после изменения: " + summary)
-        if ask_yes("Обои видны, время котировки и подпись биржи не обрезаны "
-                   "и не перекрыты при этом масштабе?"):
-            log.ok(f"масштабирование подтверждено: {summary}")
+        if current == previous:
+            log.fail("масштабирование не подтверждено: параметры экрана и "
+                     "масштабирования не изменились ("
+                     + scaling_description(current) + ")")
         else:
-            log.fail(f"проблема видимости при масштабировании: {summary}")
+            log.info("Изменение масштабирования зафиксировано: "
+                     + scaling_description(current))
+            if ask_yes("Обои видны, время котировки и подпись биржи не обрезаны "
+                       "и не перекрыты при этом масштабе?"):
+                log.ok(f"масштабирование подтверждено: {summary}")
+            else:
+                log.fail(f"проблема видимости при масштабировании: {summary}")
+        previous = current
         if not ask_yes("Проверить ещё один масштаб?", default=False):
             break
     log.info("При необходимости верните привычный масштаб экрана.")
 
 
-def stage_monitors(log, paths):
+def stage_monitors(log, paths, wait_timeout):
     log.section("Два монитора")
+
+    def load_backup_entries():
+        try:
+            backup = read_json(paths.backup)
+        except CheckError as error:
+            return None, str(error)
+        saved = backup.get("state", {}).get("entries")
+        if not isinstance(saved, list):
+            return None, "backup.json не содержит списка свойств XFCE"
+        return saved, None
+
     try:
         monitors = active_monitors()
     except CheckError as error:
@@ -624,19 +692,54 @@ def stage_monitors(log, paths):
     log.info(f"Свойств /backdrop/.../last-image: {len(entries)}")
     for line in xfce_entry_lines(entries):
         log.info(line)
-    problems = xfce_applied_errors(entries)
+    backup_entries, backup_error = load_backup_entries()
+    missing = monitor_entries_missing(monitors, entries) if monitors else []
+    missing_backup = monitor_entries_missing(monitors, backup_entries) \
+        if monitors and backup_entries is not None else []
+    if monitors and (missing or missing_backup):
+        reasons = []
+        if missing:
+            reasons.append("нет свойств backdrop: " + ", ".join(missing))
+        if missing_backup:
+            reasons.append("backup.json не резервирует: " + ", ".join(missing_backup))
+        log.info("Подключён новый монитор (" + "; ".join(reasons)
+                 + "); ожидание цикла таймера...")
+        lines_before = stats_line_count(paths.stats)
+        started = time.time()
+        try:
+            record = wait_cycle(
+                log, paths, lines_before, min(120, max(1, wait_timeout)),
+                after_epoch=started,
+                what="цикл после подключения нового монитора")
+            log.ok("таймер применил обои после подключения монитора: "
+                   + str(record.get("time", "")))
+        except CheckError as error:
+            log.fail(str(error))
+        entries = xfce_snapshot()
+        log.info(f"Свойств /backdrop/.../last-image после цикла: {len(entries)}")
+        for line in xfce_entry_lines(entries):
+            log.info(line)
+        backup_entries, backup_error = load_backup_entries()
+    problems = xfce_applied_errors(entries, monitors)
     if problems:
         for problem in problems:
             log.fail("обои XFCE: " + problem)
     else:
         log.ok("current.png и image-style=5 заданы для всех свойств backdrop")
+    if backup_error:
+        log.fail(backup_error)
+    elif backup_entries is not None:
+        missing_backup = monitor_entries_missing(monitors, backup_entries) \
+            if monitors else []
+        if missing_backup:
+            log.fail("backup.json не содержит свойств активных мониторов: "
+                     + ", ".join(missing_backup))
+        else:
+            log.ok("backup.json резервирует исходные свойства мониторов: "
+                   + ", ".join(monitors))
     if len(monitors) < 2:
         log.skip("второй физический монитор не обнаружен; "
                  "проверка двух мониторов остаётся открытой")
-        return
-    if len(entries) < len(monitors):
-        log.fail(f"свойств backdrop ({len(entries)}) меньше, чем активных "
-                 f"мониторов ({len(monitors)})")
         return
     if problems:
         return
@@ -690,7 +793,7 @@ def stage_sleep(log, paths, wait_timeout):
                         after_epoch=started, what="цикл после пробуждения")
     log.ok("после пробуждения таймер выполнил успешный цикл: "
            + str(record.get("time", "")))
-    problems = xfce_applied_errors(xfce_snapshot())
+    problems = xfce_applied_errors(xfce_snapshot(), active_monitors())
     if problems:
         for problem in problems:
             log.fail("после сна обои XFCE: " + problem)
@@ -707,7 +810,7 @@ def stage_sleep(log, paths, wait_timeout):
 def stage_before_reboot(log, paths, state, state_path):
     log.section("Подготовка перезагрузки")
     require_timer(log, paths, require_enabled=True)
-    problems = xfce_applied_errors(xfce_snapshot())
+    problems = xfce_applied_errors(xfce_snapshot(), active_monitors())
     if problems:
         for problem in problems:
             log.fail("перед перезагрузкой обои XFCE: " + problem)
@@ -747,13 +850,13 @@ def stage_after_reboot(log, paths, state, wait_timeout):
     version = lite_version(paths)
     if version is None or VERSION not in version:
         log.fail(f"после перезагрузки версия не совпала: {version!r}")
-        raise CheckError("alpha.10 не найдена после перезагрузки")
-    log.ok("после перезагрузки alpha.10 установлена")
+        raise CheckError("alpha.11 не найдена после перезагрузки")
+    log.ok("после перезагрузки alpha.11 установлена")
     require_timer(log, paths, require_enabled=True)
     if not paths.current_png.is_file():
         log.fail("после перезагрузки отсутствует current.png")
         raise CheckError("после перезагрузки отсутствует current.png")
-    problems = xfce_applied_errors(xfce_snapshot())
+    problems = xfce_applied_errors(xfce_snapshot(), active_monitors())
     if problems:
         for problem in problems:
             log.fail("после перезагрузки обои XFCE: " + problem)
@@ -888,12 +991,12 @@ def print_summary(log, result):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(
-        description="Расширенная живая проверка Coinpaper Lite alpha.10 в XFCE: "
+        description="Расширенная живая проверка Coinpaper Lite alpha.11 в XFCE: "
                     "окно настроек, масштабирование, два монитора, сон, "
                     "перезагрузка, удаление и возврат обоев.")
     parser.add_argument(
         "--archive",
-        help="путь к coinpaper-lite-0.1.0-alpha.10.zip, если alpha.10 ещё не установлена")
+        help="путь к coinpaper-lite-0.1.0-alpha.11.zip, если alpha.11 ещё не установлена")
     parser.add_argument(
         "--log", default=str(Path.home() / "coinpaper-lite-xfce-extended.log"),
         help="файл лога (по умолчанию ~/coinpaper-lite-xfce-extended.log)")
@@ -907,7 +1010,7 @@ def parse_args(argv):
         help="ожидание цикла таймера в секундах (по умолчанию 180)")
     parser.add_argument(
         "--keep-installed", action="store_true",
-        help="не удалять alpha.10 и не восстанавливать исходный config.json в конце")
+        help="не удалять alpha.11 и не восстанавливать исходный config.json в конце")
     return parser.parse_args(argv)
 
 
@@ -919,7 +1022,7 @@ def main(argv=None):
     config_save = state_path.with_name(state_path.stem + ".config.json.bak")
     log = Log(args.log)
     log._write("")
-    log._write("=== Расширенная проверка Coinpaper Lite alpha.10 в XFCE ===")
+    log._write("=== Расширенная проверка Coinpaper Lite alpha.11 в XFCE ===")
     log.info("Лог: " + str(log.path))
     log.info("Файл состояния: " + str(state_path))
     result = "FAIL"
@@ -944,7 +1047,7 @@ def main(argv=None):
             check_installed_basics(log, paths)
             stage_settings(log, paths, args.wait_timeout)
             stage_scaling(log, paths)
-            stage_monitors(log, paths)
+            stage_monitors(log, paths, args.wait_timeout)
             stage_sleep(log, paths, args.wait_timeout)
             outcome = stage_before_reboot(log, paths, state, state_path)
             if outcome != "rebooting":
@@ -955,7 +1058,7 @@ def main(argv=None):
             time.sleep(2)
         if state.get("phase") == "final":
             if state.get("keep_installed") or args.keep_installed:
-                log.info("alpha.10 оставлена установленной (--keep-installed); "
+                log.info("alpha.11 оставлена установленной (--keep-installed); "
                          "удаление и возврат обоев не выполнялись")
                 log.warn(f"Исходный config.json сохранён в {config_save}")
                 result = "INCOMPLETE"
