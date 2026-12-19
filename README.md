@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.8
+# Coinpaper Lite · 0.1.0-alpha.9
 
 [Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.8.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.9.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -155,7 +155,7 @@ application.
 | Cinnamon | `org.cinnamon.desktop.background` `picture-uri` | Previous value |
 | MATE | `org.mate.background` `picture-filename` | Previous value |
 | XFCE | Every `/backdrop/.../last-image` property, plus `image-style` set to zoomed (5), creating it when absent | Previous image path and style for each property; a missing style is removed on restore |
-| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | The whole `pcmanfm-qt/lxqt/settings.conf` file; restore writes it back and notifies the running desktop |
+| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | The whole `pcmanfm-qt/lxqt/settings.conf` file, or the system wallpaper when the user file was absent; restore notifies the running desktop and restores the file or its absence |
 
 The same image is used for every monitor. Per-screen scenes and images are
 not part of this preliminary version. `detect_desktop` reads

@@ -1,4 +1,4 @@
-# Coinpaper Lite · 0.1.0-alpha.8
+# Coinpaper Lite · 0.1.0-alpha.9
 
 [English](README.md) · [Встроенное ядро](coinpaper_lite/core/origin.json) · [Авторы и лицензии](coinpaper_lite/core/ORIGIN.md)
 
@@ -32,7 +32,7 @@ Cinnamon проверен в живом сеансе Linux Mint: установ�
 
 ## Установка и обновление
 
-Распакуйте `coinpaper-lite-0.1.0-alpha.8.zip` и запустите от имени
+Распакуйте `coinpaper-lite-0.1.0-alpha.9.zip` и запустите от имени
 пользователя рабочего стола:
 
 ```sh
@@ -158,7 +158,7 @@ Aurora, Landscape, Zen, Terminal и Blueprint; активы BTC, ETH и SOL; д�
 | Cinnamon | `org.cinnamon.desktop.background` `picture-uri` | Прежнее значение |
 | MATE | `org.mate.background` `picture-filename` | Прежнее значение |
 | XFCE | Все свойства `/backdrop/.../last-image`, а также `image-style` со значением «растянуть с обрезкой» (5); отсутствующее свойство создаётся | Прежний путь и стиль каждого свойства; отсутствовавший стиль при возврате удаляется |
-| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | Весь файл `pcmanfm-qt/lxqt/settings.conf`; при возврате он записывается обратно, а запущенный рабочий стол получает уведомление |
+| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | Весь файл `pcmanfm-qt/lxqt/settings.conf` или системные обои, если пользовательского файла не было; при возврате запущенный рабочий стол получает уведомление, а файл восстанавливается или снова удаляется |
 
 Одно изображение используется для всех мониторов. Отдельные сцены и кадры
 для экранов в эту предварительную версию не входят. `detect_desktop` читает

@@ -236,18 +236,32 @@ class LxqtAdapter:
     """Use pcmanfm-qt to set the wallpaper and snapshot its settings file."""
     def __init__(self, env=None):
         self.name = "lxqt"
+        self.env = os.environ if env is None else env
         self.config_file = xdg_dir(env, "XDG_CONFIG_HOME", ".config") / "pcmanfm-qt/lxqt/settings.conf"
 
     @staticmethod
     def _wallpaper_from(content):
         text = content.decode("utf-8", "replace")
-        match = re.search(r"(?m)^\s*wallpaper\s*=\s*(.*)$", text)
+        match = re.search(r"(?mi)^[ \t]*wallpaper[ \t]*=[ \t]*(.*)$", text)
         if not match:
             return None
         value = match.group(1).strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         return value or None
+
+    def _system_wallpaper(self):
+        dirs = self.env.get("XDG_CONFIG_DIRS") or "/etc/xdg"
+        for entry in dirs.split(":"):
+            if not entry or not os.path.isabs(entry):
+                continue
+            path = Path(entry) / "pcmanfm-qt/lxqt/settings.conf"
+            try:
+                if path.is_file():
+                    return self._wallpaper_from(path.read_bytes())
+            except OSError:
+                continue
+        return None
 
     def capture_backup(self):
         if self.config_file.is_file():
@@ -259,7 +273,7 @@ class LxqtAdapter:
             }
         if self.config_file.exists():
             raise AdapterError("LXQt wallpaper settings path is not a regular file")
-        return {"exists": False, "content": None, "wallpaper": None}
+        return {"exists": False, "content": None, "wallpaper": self._system_wallpaper()}
 
     def apply(self, image):
         _run(["pcmanfm-qt", "--set-wallpaper=" + str(Path(image).resolve())])
@@ -283,6 +297,18 @@ class LxqtAdapter:
             self.config_file.unlink(missing_ok=True)
             if self.config_file.exists():
                 raise AdapterError("LXQt settings file could not be removed")
+            wallpaper = state.get("wallpaper")
+            if wallpaper:
+                try:
+                    _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper], check=False)
+                except AdapterError:
+                    # The settings file is still absent as before.
+                    pass
+                # set-wallpaper may save a new user config; keep the original absence.
+                self.config_file.unlink(missing_ok=True)
+                if self.config_file.exists():
+                    raise AdapterError(
+                        "LXQt settings file could not be removed after restore")
 
 
 def adapter_for(desktop, env=None):

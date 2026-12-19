@@ -50,7 +50,7 @@ def render_snapshot(output, *, snapshot, city, scene="Aurora", symbol="BTC",
     _application()
     from PySide6.QtCore import QUrl
     from PySide6.QtQuick import QQuickView
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
 
     started = time.monotonic()
     view = QQuickView()
@@ -88,7 +88,14 @@ def render_snapshot(output, *, snapshot, city, scene="Aurora", symbol="BTC",
         raise RenderError("core did not activate the requested scene")
     view.show()
     QTest.qWait(settle_ms)
-    image = view.grabWindow()
+    # Offscreen GLX can expose only a 100x100 framebuffer even when the
+    # window reports the requested size. Render the scene to its own target.
+    capture = stage.grabToImage()
+    if not capture or (capture.image().isNull() and not QSignalSpy(capture.ready).wait(5000)):
+        view.close()
+        view.deleteLater()
+        raise RenderError("cannot capture the wallpaper scene")
+    image = capture.image()
     if image.isNull() or (image.width(), image.height()) != (width, height):
         size = (image.width(), image.height())
         view.close()

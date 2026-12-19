@@ -218,7 +218,7 @@ with log.open("a") as stream:
     stream.write(wallpaper + "\\n")
 config = Path(os.environ["XDG_CONFIG_HOME"]) / "pcmanfm-qt/lxqt/settings.conf"
 config.parent.mkdir(parents=True, exist_ok=True)
-config.write_text("[Desktop]\\nwallpaper=" + wallpaper + "\\nWallpaperMode=zoom\\n")
+config.write_text("[Desktop]\\nWallpaper=" + wallpaper + "\\nWallpaperMode=zoom\\n")
 """
 
     def setUp(self):
@@ -229,13 +229,22 @@ config.write_text("[Desktop]\\nwallpaper=" + wallpaper + "\\nWallpaperMode=zoom\
         script.write_text(self.SCRIPT)
         script.chmod(0o755)
         self.log = self.base / "pcmanfm.log"
+        self.system = self.base / "xdg-system"
+        self.system.mkdir()
         self.env = base_env(self.base, XDG_CURRENT_DESKTOP="LXQt",
+                            XDG_CONFIG_DIRS=str(self.system),
                             PATH=str(self.bin) + ":" + os.environ["PATH"],
                             FAKE_PCMANFM_LOG=str(self.log))
         self.config = Path(self.env["XDG_CONFIG_HOME"]) / "pcmanfm-qt/lxqt/settings.conf"
 
+    def system_config(self, content):
+        path = self.system / "pcmanfm-qt/lxqt/settings.conf"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(content)
+        return path
+
     def test_backup_apply_restore(self):
-        original = b"[Desktop]\nwallpaper=/old/original.png\nWallpaperMode=centered\n" \
+        original = b"[Desktop]\nWallpaper=/old/original.png\nWallpaperMode=centered\n" \
                    b"[Extra]\nkeep=yes\n"
         self.config.parent.mkdir(parents=True)
         self.config.write_bytes(original)
@@ -247,23 +256,69 @@ config.write_text("[Desktop]\\nwallpaper=" + wallpaper + "\\nWallpaperMode=zoom\
             backup = adapter.capture_backup()
             self.assertEqual(backup["wallpaper"], "/old/original.png")
             adapter.apply(image)
-            self.assertIn("wallpaper=" + str(image.resolve()), self.config.read_text())
+            self.assertIn("Wallpaper=" + str(image.resolve()), self.config.read_text())
             adapter.restore(backup)
             self.assertEqual(self.config.read_bytes(), original)
             self.assertEqual(self.log.read_text().splitlines(),
                              [str(image.resolve()), "/old/original.png"])
 
-    def test_restore_absent_config(self):
+    def test_wallpaper_key_parsing(self):
+        self.assertEqual(LxqtAdapter._wallpaper_from(
+            b"[Desktop]\nWallpaper=/old/upper.png\n"), "/old/upper.png")
+        self.assertEqual(LxqtAdapter._wallpaper_from(
+            b"[Desktop]\nwallpaper=/old/lower.png\n"), "/old/lower.png")
+        self.assertIsNone(LxqtAdapter._wallpaper_from(
+            b"[Desktop]\nWallpaperMode=zoom\n"))
+
+        self.assertEqual(LxqtAdapter._wallpaper_from(
+            b'[Desktop]\n  WALLpaper = "/path with spaces/current.png"\r\n'),
+            "/path with spaces/current.png")
+        self.assertIsNone(LxqtAdapter._wallpaper_from(
+            b"[Desktop]\nWallpaper=\nWallpaperMode=zoom\n"))
+
+    def test_restore_absent_config_uses_system_wallpaper(self):
+        self.system_config(
+            b"[Desktop]\nWallpaper=/usr/share/backgrounds/system.png\nWallpaperMode=zoom\n")
         image = self.base / "new.png"
         image.write_bytes(b"png")
         with environ(self.env):
             adapter = LxqtAdapter(self.env)
             backup = adapter.capture_backup()
             self.assertFalse(backup["exists"])
+            self.assertEqual(backup["wallpaper"], "/usr/share/backgrounds/system.png")
             adapter.apply(image)
             self.assertTrue(self.config.exists())
             adapter.restore(backup)
             self.assertFalse(self.config.exists())
+            self.assertEqual(self.log.read_text().splitlines(),
+                             [str(image.resolve()), "/usr/share/backgrounds/system.png"])
+
+    def test_restore_absent_config_without_system_wallpaper(self):
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            self.assertFalse(backup["exists"])
+            self.assertIsNone(backup["wallpaper"])
+            adapter.apply(image)
+            self.assertTrue(self.config.exists())
+            adapter.restore(backup)
+            self.assertFalse(self.config.exists())
+            self.assertEqual(self.log.read_text().splitlines(),
+                             [str(image.resolve())])
+
+    def test_system_wallpaper_uses_first_existing_config(self):
+        first = self.base / "xdg-first"
+        second = self.base / "xdg-second"
+        first.mkdir()
+        self.system = second
+        self.system_config(b"[Desktop]\nwallpaper=/old/second.png\n")
+        self.env["XDG_CONFIG_DIRS"] = str(first) + ":" + str(second)
+        with environ(self.env):
+            backup = LxqtAdapter(self.env).capture_backup()
+        self.assertFalse(backup["exists"])
+        self.assertEqual(backup["wallpaper"], "/old/second.png")
 
     def test_missing_command(self):
         self.env["PATH"] = str(self.base / "empty")
@@ -273,7 +328,7 @@ config.write_text("[Desktop]\\nwallpaper=" + wallpaper + "\\nWallpaperMode=zoom\
                 LxqtAdapter(self.env).apply(self.base / "new.png")
 
     def test_restore_without_command_restores_file(self):
-        original = b"[Desktop]\nwallpaper=/old/original.png\n"
+        original = b"[Desktop]\nWallpaper=/old/original.png\n"
         self.config.parent.mkdir(parents=True)
         self.config.write_bytes(original)
         with environ(self.env):

@@ -67,6 +67,9 @@ class RenderTest(unittest.TestCase):
         self.assertEqual((image.width(), image.height()), (640, 360))
         colors = {image.pixel(x, y) for x in range(0, 640, 80) for y in range(0, 360, 45)}
         self.assertGreater(len(colors), 5)
+        # A clipped GLX surface shows only the bottom-left 100x100 pixels.
+        upper = {image.pixel(x, y) for x in range(120, 640, 40) for y in range(0, 240, 40)}
+        self.assertGreater(len(upper), 5)
 
     def test_stale_frame(self):
         result = self.render("stale.png", now_ms=1720785600 * 1000 + 901000)
