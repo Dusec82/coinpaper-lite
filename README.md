@@ -17,6 +17,8 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
 
 ## Requirements
 
+- On `x86_64`, Coinpaper Lite requires **x86-64-v2** or higher.
+  CPUs limited to x86-64-v1 are unsupported.
 - Linux, Python 3 with SQLite and TLS, PySide6 with Qt Quick, Shapes and
   Effects, a working offscreen OpenGL context, and system time zone data.
   Tested with Python 3.14.10 and Qt/PySide6 6.12.1. Adwaita Sans and
