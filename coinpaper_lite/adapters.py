@@ -180,65 +180,140 @@ class XfceAdapter:
     def _style_property(prop):
         return prop[:-len("last-image")] + "image-style"
 
-    def _set_image(self, prop, image):
-        if self._get(prop) == image:
-            # xfdesktop ignores overwriting the same path. Reset the property first
-            # so the value change forces it to reload the rendered image.
-            self._set(prop, "string", "")
-        self._set(prop, "string", image)
+    def _active_monitors(self):
+        try:
+            result = _run(["xrandr", "--listmonitors"])
+        except AdapterError:
+            return []
+        monitors = []
+        for line in result.stdout.splitlines()[1:]:
+            parts = line.split()
+            if len(parts) >= 2:
+                monitors.append(parts[-1])
+        return monitors
+
+    @staticmethod
+    def _screen_number(properties):
+        for prop in properties:
+            match = re.match(r"^/backdrop/screen(\d+)/", prop)
+            if match:
+                return int(match.group(1))
+        return 0
+
+    def _target_properties(self, properties):
+        last_images = set(self._last_images(properties))
+        screen = self._screen_number(properties)
+        for monitor in self._active_monitors():
+            prefix = f"/backdrop/screen{screen}/monitor{monitor}/"
+            if any(prop.startswith(prefix) for prop in last_images):
+                continue
+            last_images.add(prefix + "workspace0/last-image")
+        return sorted(last_images)
+
+    def _backup_entry(self, properties, prop):
+        style = self._style_property(prop)
+        present = prop in properties
+        return {
+            "property": prop,
+            "value": self._get(prop) if present else None,
+            "style_property": style,
+            "style": self._get(style) if style in properties else None,
+        }
+
+    def _set_image(self, prop, image, *, create=False):
+        if create:
+            self._set(prop, "string", image, create=True)
+        else:
+            if self._get(prop) == image:
+                # xfdesktop ignores overwriting the same path. Reset the property first
+                # so the value change forces it to reload the rendered image.
+                self._set(prop, "string", "")
+            self._set(prop, "string", image)
         if self._get(prop) != image:
             raise AdapterError("XFCE did not apply " + prop)
 
     def capture_backup(self):
         properties = self._properties()
-        last_images = self._last_images(properties)
-        if not last_images:
+        property_set = set(properties)
+        targets = self._target_properties(properties)
+        if not targets:
             raise AdapterError("XFCE has no /backdrop properties to change")
-        entries = []
-        for prop in last_images:
-            style = self._style_property(prop)
-            entries.append({
-                "property": prop,
-                "value": self._get(prop),
-                "style_property": style,
-                "style": self._get(style) if style in properties else None,
-            })
-        return {"entries": entries}
+        return {"entries": [self._backup_entry(property_set, prop) for prop in targets]}
+
+    def extend_backup(self, state):
+        """Track active monitors that appeared after the backup was captured."""
+        entries = state.get("entries")
+        if not isinstance(entries, list):
+            raise AdapterError("backup has no XFCE backdrop values")
+        properties = self._properties()
+        property_set = set(properties)
+        targets = self._target_properties(properties)
+        tracked = {entry.get("property") for entry in entries
+                   if isinstance(entry, dict)}
+        changed = False
+        for prop in targets:
+            if prop in tracked:
+                continue
+            entries.append(self._backup_entry(property_set, prop))
+            changed = True
+        if not entries:
+            raise AdapterError("XFCE has no /backdrop properties to change")
+        return changed
 
     def apply(self, image):
         properties = self._properties()
-        last_images = self._last_images(properties)
-        if not last_images:
+        property_set = set(properties)
+        targets = self._target_properties(properties)
+        if not targets:
             raise AdapterError("XFCE has no /backdrop properties to change")
         image = str(Path(image).resolve())
-        for prop in last_images:
-            self._set_image(prop, image)
+        for prop in targets:
+            self._set_image(prop, image, create=prop not in property_set)
             style = self._style_property(prop)
-            self._set(style, "int", self.STYLE_ZOOMED, create=style not in properties)
+            self._set(style, "int", self.STYLE_ZOOMED, create=style not in property_set)
 
     def restore(self, state):
         entries = state.get("entries")
         if not isinstance(entries, list) or not entries:
             raise AdapterError("backup has no XFCE backdrop values")
-        properties = set(self._properties())
-        for entry in entries:
-            prop = entry["property"]
-            self._set_image(prop, entry["value"])
-            style = entry["style_property"]
-            if entry.get("style") is None:
-                if style in properties:
-                    self._remove(style)
-            else:
-                self._set(style, "int", int(entry["style"]))
         current = set(self._properties())
         for entry in entries:
-            if self._get(entry["property"]) != entry["value"]:
-                raise AdapterError("XFCE did not restore " + entry["property"])
+            prop = entry["property"]
+            style = entry["style_property"]
+            value = entry.get("value")
+            if value is None:
+                if prop in current:
+                    self._remove(prop)
+                    current.discard(prop)
+            else:
+                created = prop not in current
+                self._set_image(prop, value, create=created)
+                if created:
+                    current.add(prop)
             if entry.get("style") is None:
-                if entry["style_property"] in current:
-                    raise AdapterError("XFCE did not remove " + entry["style_property"])
-            elif self._get(entry["style_property"]) != str(int(entry["style"])):
-                raise AdapterError("XFCE did not restore " + entry["style_property"])
+                if style in current:
+                    self._remove(style)
+                    current.discard(style)
+            else:
+                created = style not in current
+                self._set(style, "int", int(entry["style"]), create=created)
+                if created:
+                    current.add(style)
+        current = set(self._properties())
+        for entry in entries:
+            prop = entry["property"]
+            style = entry["style_property"]
+            value = entry.get("value")
+            if value is None:
+                if prop in current:
+                    raise AdapterError("XFCE did not remove " + prop)
+            elif prop not in current or self._get(prop) != value:
+                raise AdapterError("XFCE did not restore " + prop)
+            if entry.get("style") is None:
+                if style in current:
+                    raise AdapterError("XFCE did not remove " + style)
+            elif style not in current or self._get(style) != str(int(entry["style"])):
+                raise AdapterError("XFCE did not restore " + style)
 
 
 class LxqtAdapter:

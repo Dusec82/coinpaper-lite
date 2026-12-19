@@ -109,6 +109,44 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(record["quote"]["refresh_error"], "OSError")
             self.assertEqual(record["quote"]["source"], "cache")
 
+    def test_extended_backup_is_persisted(self):
+        class ExtendingAdapter:
+            name = "xfce"
+
+            def __init__(self):
+                self.images = []
+
+            def capture_backup(self):
+                return {"entries": [{"property": "/eDP", "value": "/old"}]}
+
+            def extend_backup(self, state):
+                if any(entry["property"] == "/HDMI"
+                       for entry in state["entries"]):
+                    return False
+                state["entries"].append({"property": "/HDMI", "value": None})
+                return True
+
+            def apply(self, image):
+                self.images.append(str(image))
+
+        adapter = ExtendingAdapter()
+        with environ(self.env):
+            with patch.object(service, "adapter_for", return_value=adapter):
+                first = self.apply()
+                self.assertEqual(first["status"], "ok", first)
+                self.assertTrue(first["backup_created"])
+                backup = json.loads(service.backup_path(self.paths).read_bytes())
+                self.assertEqual([entry["property"] for entry in backup["state"]["entries"]],
+                                 ["/eDP", "/HDMI"])
+                backup_bytes = service.backup_path(self.paths).read_bytes()
+                self.now += 60
+                second = self.apply()
+                self.assertEqual(second["status"], "ok", second)
+                self.assertFalse(second["backup_created"])
+                self.assertEqual(service.backup_path(self.paths).read_bytes(),
+                                 backup_bytes)
+                self.assertEqual(len(adapter.images), 2)
+
     def test_live_refresh_success(self):
         quotes, _ = service._core_modules()
         fresh = dict(self.snapshot, end=1720785600)

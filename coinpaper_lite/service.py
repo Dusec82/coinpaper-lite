@@ -230,10 +230,14 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
         changed = previous.get("image_sha256") != render_info["sha256"]
         backup_created = False
         if backup_path(paths).exists():
-            read_backup(paths)
+            backup = read_backup(paths)
         else:
-            _write_backup(paths, backup_record(adapter))
+            backup = backup_record(adapter)
+            _write_backup(paths, backup)
             backup_created = True
+        extend = getattr(adapter, "extend_backup", None)
+        if extend is not None and extend(backup["state"]):
+            _write_backup(paths, backup)
         adapter.apply(target)
         last = {
             "applied_epoch": now,

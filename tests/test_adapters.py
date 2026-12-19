@@ -144,9 +144,20 @@ state.write_text(json.dumps(data))
         script = self.bin / "xfconf-query"
         script.write_text(self.SCRIPT)
         script.chmod(0o755)
+        xrandr = self.bin / "xrandr"
+        xrandr.write_text("""#!/usr/bin/env python3
+import os
+raw = os.environ.get("FAKE_XRANDR_MONITORS", "")
+names = [name for name in raw.split(",") if name]
+print("Monitors: " + str(len(names)))
+for index, name in enumerate(names):
+    print(f" {index}: +{name} 1920/344x1080/193+0+0  {name}")
+""")
+        xrandr.chmod(0o755)
         self.state = self.base / "state.json"
         self.env = base_env(self.base, PATH=str(self.bin) + ":" + os.environ["PATH"],
-                            FAKE_XFCONF_STATE=str(self.state))
+                            FAKE_XFCONF_STATE=str(self.state),
+                            FAKE_XRANDR_MONITORS="")
 
     def props(self):
         return json.loads(self.state.read_text())["props"]
@@ -208,6 +219,97 @@ state.write_text(json.dumps(data))
             self.assertEqual(self.writes(first)[-2:],
                              ["", str(image.resolve())])
             self.assertEqual(self.props()[first]["value"], str(image.resolve()))
+
+    def test_capture_backup_records_absent_active_monitor(self):
+        first = "/backdrop/screen0/monitoreDP-1/workspace0/last-image"
+        style = "/backdrop/screen0/monitoreDP-1/workspace0/image-style"
+        hdmi = "/backdrop/screen0/monitorHDMI-1/workspace0/last-image"
+        self.env["FAKE_XRANDR_MONITORS"] = "eDP-1,HDMI-1"
+        self.write_props({
+            first: {"type": "string", "value": "/old/a.png"},
+            style: {"type": "int", "value": 4},
+        })
+        with environ(self.env):
+            backup = adapter_for("xfce").capture_backup()
+        entries = {entry["property"]: entry for entry in backup["entries"]}
+        self.assertEqual(entries[hdmi], {
+            "property": hdmi,
+            "value": None,
+            "style_property": hdmi[:-len("last-image")] + "image-style",
+            "style": None,
+        })
+
+    def test_hotplug_tracks_and_removes_new_monitor(self):
+        first = "/backdrop/screen0/monitoreDP-1/workspace0/last-image"
+        style = "/backdrop/screen0/monitoreDP-1/workspace0/image-style"
+        hdmi = "/backdrop/screen0/monitorHDMI-1/workspace0/last-image"
+        hdmi_style = "/backdrop/screen0/monitorHDMI-1/workspace0/image-style"
+        image = self.base / "current.png"
+        image.write_bytes(b"png")
+        self.env["FAKE_XRANDR_MONITORS"] = "eDP-1"
+        self.write_props({
+            first: {"type": "string", "value": "/old/a.png"},
+            style: {"type": "int", "value": 4},
+        })
+        with environ(self.env):
+            adapter = adapter_for("xfce")
+            record = backup_record(adapter)
+            self.assertEqual(len(record["state"]["entries"]), 1)
+            os.environ["FAKE_XRANDR_MONITORS"] = "eDP-1,HDMI-1"
+            self.assertTrue(adapter.extend_backup(record["state"]))
+            self.assertFalse(adapter.extend_backup(record["state"]))
+            entry = [item for item in record["state"]["entries"]
+                     if item["property"] == hdmi][0]
+            self.assertIsNone(entry["value"])
+            self.assertIsNone(entry["style"])
+            adapter.apply(image)
+            after = self.props()
+            self.assertEqual(after[first]["value"], str(image.resolve()))
+            self.assertEqual(after[hdmi]["value"], str(image.resolve()))
+            self.assertEqual(after[style], {"type": "int", "value": 5})
+            self.assertEqual(after[hdmi_style], {"type": "int", "value": 5})
+            adapter.restore(record["state"])
+            restored = self.props()
+            self.assertEqual(restored[first]["value"], "/old/a.png")
+            self.assertEqual(restored[style], {"type": "int", "value": 4})
+            self.assertNotIn(hdmi, restored)
+            self.assertNotIn(hdmi_style, restored)
+
+    def test_hotplug_preserves_stored_properties_of_new_monitor(self):
+        first = "/backdrop/screen0/monitoreDP-1/workspace0/last-image"
+        style = "/backdrop/screen0/monitoreDP-1/workspace0/image-style"
+        hdmi = "/backdrop/screen0/monitorHDMI-1/workspace0/last-image"
+        hdmi_style = "/backdrop/screen0/monitorHDMI-1/workspace0/image-style"
+        image = self.base / "current.png"
+        image.write_bytes(b"png")
+        self.env["FAKE_XRANDR_MONITORS"] = "eDP-1"
+        self.write_props({
+            first: {"type": "string", "value": "/old/a.png"},
+            style: {"type": "int", "value": 4},
+        })
+        with environ(self.env):
+            adapter = adapter_for("xfce")
+            record = backup_record(adapter)
+            os.environ["FAKE_XRANDR_MONITORS"] = "eDP-1,HDMI-1"
+            self.write_props({
+                first: {"type": "string", "value": "/old/a.png"},
+                style: {"type": "int", "value": 4},
+                hdmi: {"type": "string", "value": "/old/hdmi.png"},
+                hdmi_style: {"type": "int", "value": 2},
+            })
+            self.assertTrue(adapter.extend_backup(record["state"]))
+            entry = [item for item in record["state"]["entries"]
+                     if item["property"] == hdmi][0]
+            self.assertEqual(entry["value"], "/old/hdmi.png")
+            self.assertEqual(entry["style"], "2")
+            adapter.apply(image)
+            self.assertEqual(self.props()[hdmi]["value"], str(image.resolve()))
+            adapter.restore(record["state"])
+            restored = self.props()
+            self.assertEqual(restored[first]["value"], "/old/a.png")
+            self.assertEqual(restored[hdmi]["value"], "/old/hdmi.png")
+            self.assertEqual(restored[style], {"type": "int", "value": 4})
+            self.assertEqual(restored[hdmi_style], {"type": "int", "value": 2})
 
     def test_no_backdrop_properties(self):
         self.write_props({})
