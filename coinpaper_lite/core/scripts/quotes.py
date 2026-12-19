@@ -15,6 +15,7 @@ ASSETS = json.loads((Path(__file__).resolve().parents[1] / "assets.json").read_t
 EXCHANGES = ("Coinbase", "Kraken", "Bitstamp")
 KRAKEN_PAIRS = {"BTC": ("XBTUSD", "XXBTZUSD"), "ETH": ("ETHUSD", "XETHZUSD"), "SOL": ("SOLUSD", "SOLUSD")}
 URL = "https://api.exchange.coinbase.com/products/{symbol}-USD/candles?granularity={step}"
+NO_TRADE_SECONDS = 5 * 60
 WINDOWS = {"1H": (60, 60), "24H": (300, 288), "7D": (3600, 168), "30D": (21600, 120)}
 
 
@@ -44,6 +45,12 @@ def snapshot(rows, now, period="24H", exchange="Coinbase"):
     if now - last > max(900, step):
         raise ValueError("late response")
     ordered = [candles[t] for t in range(last - (count - 1) * step, last + 1, step)]
+    # A venue can keep returning fresh, flat candles during maintenance.
+    # A trade may have occurred anywhere in a positive-volume candle.
+    # Count silence only from the end of that interval, never from its start.
+    if not any(bar[5] > 0 and bar[0] + step > now - NO_TRADE_SECONDS
+               for bar in reversed(ordered)):
+        raise ValueError("no recent trading volume")
     return {"end": min(now, last + step), "bars": ordered}
 
 
@@ -90,7 +97,7 @@ def publish(target, data):
 
 
 def request_json(url, timeout=5):
-    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.1-alpha.1"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.1-alpha.2"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = response.read(262145)
     if len(payload) > 262144:
