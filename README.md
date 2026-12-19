@@ -52,6 +52,12 @@ enables `coinpaper-lite.timer`. It also installs the
 `$XDG_DATA_HOME/applications` so the settings window opens from the desktop
 menu.
 
+The installer links `~/.local/bin/coinpaper-lite`. Some desktop sessions (for
+example Linux Mint Xfce) do not include `~/.local/bin` in `PATH`. In that case
+call `~/.local/bin/coinpaper-lite ...` by its full path or add `~/.local/bin`
+to `PATH`; the installer prints a reminder when the directory is missing from
+`PATH`.
+
 The lower-level `python3 install.py` supports the same steps through options:
 `--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
 `--python PATH`, and `--force`. It writes `coinpaper-lite.service` and
@@ -168,17 +174,21 @@ manager does not always inherit the graphical session variables.
 ## Uninstall and restore
 
 ```sh
-coinpaper-lite restore
-python3 install.py --uninstall
+~/.local/bin/coinpaper-lite restore
+./uninstall.sh
 ```
 
-`uninstall.sh`, `python3 install.py --uninstall` and `coinpaper-lite uninstall`
-all restore the previous wallpaper when a backup exists, disable the timer
-when systemctl is available, and remove the installed application, link, unit
-files and installer-managed virtualenv. Configuration, cache and measurements
-stay in place unless `--purge` is passed. If restoring fails, the application
-files are kept so the backup is not lost. `--no-systemctl` skips systemctl
-calls and `--keep-venv` keeps the virtualenv.
+`uninstall.sh`, `python3 install.py --uninstall` and
+`~/.local/bin/coinpaper-lite uninstall` all restore the previous wallpaper when
+a backup exists, disable the timer when systemctl is available, and remove the
+installed application, link, unit files and installer-managed virtualenv.
+If `coinpaper-lite` is reported as `command not found`, the application is
+usually installed but `~/.local/bin` is not in `PATH`: use
+`~/.local/bin/coinpaper-lite uninstall` or `./uninstall.sh` from the extracted
+archive. Configuration, cache and measurements stay in place unless `--purge`
+is passed. If restoring fails, the application files are kept so the backup
+is not lost. `--no-systemctl` skips systemctl calls and `--keep-venv` keeps the
+virtualenv.
 
 ## Limits and testing
 

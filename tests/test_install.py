@@ -114,6 +114,19 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("could not enable systemd timer", result.stderr)
 
+    def test_install_command_hint_respects_path(self):
+        without_bin = dict(self.env, PATH="/usr/bin:/bin")
+        result = self.run_install(env=without_bin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        link = self.bin_dir / "coinpaper-lite"
+        self.assertIn(f"Command not on PATH; run {link}", result.stdout)
+        self.assertIn(f"Next: {link} apply", result.stdout)
+        with_bin = dict(self.env, PATH=str(self.bin_dir) + ":" + self.env["PATH"])
+        again = self.run_install(env=with_bin)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("Command not on PATH", again.stdout)
+        self.assertIn("Next: coinpaper-lite apply", again.stdout)
+
     def test_uninstall_restores_wallpaper_and_removes_files(self):
         self.assertEqual(self.run_install().returncode, 0)
         before = {key: self.gget(key) for key in ("picture-uri", "picture-uri-dark")}

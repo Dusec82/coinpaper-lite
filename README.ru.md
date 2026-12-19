@@ -52,6 +52,12 @@ Cinnamon проверен в живом сеансе Linux Mint: установ�
 `coinpaper-lite-settings.desktop` в `$XDG_DATA_HOME/applications`, чтобы окно
 настроек открывалось из меню рабочего стола.
 
+Установщик создаёт ссылку `~/.local/bin/coinpaper-lite`. В некоторых сеансах
+(например, Linux Mint Xfce) каталога `~/.local/bin` нет в `PATH`. В этом случае
+запускайте `~/.local/bin/coinpaper-lite ...` по полному пути или добавьте
+`~/.local/bin` в `PATH`; установщик выводит подсказку, если каталога нет в
+`PATH`.
+
 Нижний уровень `python3 install.py` поддерживает те же шаги флагами:
 `--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
 `--python PATH` и `--force`. Он записывает `coinpaper-lite.service` и
@@ -171,17 +177,21 @@ Aurora, Landscape, Zen, Terminal и Blueprint; активы BTC, ETH и SOL; д�
 ## Удаление и возврат обоев
 
 ```sh
-coinpaper-lite restore
+~/.local/bin/coinpaper-lite restore
 ./uninstall.sh
 ```
 
-`uninstall.sh`, `python3 install.py --uninstall` и `coinpaper-lite uninstall`
-возвращают прежние обои, если есть копия, останавливают таймер при наличии
-systemctl и удаляют приложение, ссылку, юниты и виртуальное окружение,
-созданное установщиком. Настройки, кеш и замеры остаются, если не передан
-`--purge`. Если вернуть обои не удалось, файлы приложения сохраняются, чтобы
-не потерять копию. Флаг `--no-systemctl` не вызывает systemctl, а
-`--keep-venv` сохраняет виртуальное окружение.
+`uninstall.sh`, `python3 install.py --uninstall` и
+`~/.local/bin/coinpaper-lite uninstall` возвращают прежние обои, если есть
+копия, останавливают таймер при наличии systemctl и удаляют приложение,
+ссылку, юниты и виртуальное окружение, созданное установщиком. Если команда
+`coinpaper-lite` отвечает `command not found`, приложение обычно установлено,
+но `~/.local/bin` отсутствует в `PATH`: используйте
+`~/.local/bin/coinpaper-lite uninstall` или `./uninstall.sh` из распакованного
+архива. Настройки, кеш и замеры остаются, если не передан `--purge`. Если
+вернуть обои не удалось, файлы приложения сохраняются, чтобы не потерять
+копию. Флаг `--no-systemctl` не вызывает systemctl, а `--keep-venv` сохраняет
+виртуальное окружение.
 
 ## Ограничения и проверки
 

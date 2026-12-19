@@ -399,10 +399,14 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
             link.unlink()
     if not link.is_symlink():
         link.symlink_to(target_link)
+    on_path = str(bindir) in env.get("PATH", "").split(os.pathsep)
+    command = "coinpaper-lite" if on_path else str(link)
     output(f"Installed {target_dir}")
     output(f"Configuration {paths.config_file}")
     output(f"Units {service_file} {timer_file}")
     output(f"Desktop entry {desktop_file}")
+    if not on_path:
+        output(f"Command not on PATH; run {link} or add {bindir} to PATH")
     status = 0
     if apply:
         first = subprocess.run(
@@ -412,7 +416,7 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         else:
             detail = (first.stderr or first.stdout).strip()
             _warn("Warning: application is installed, but the first apply failed: " + detail)
-            _warn("Run coinpaper-lite apply to retry.")
+            _warn(f"Run {command} apply to retry.")
             status = 1
     if enable:
         result = _systemctl(["daemon-reload"], env)
@@ -428,7 +432,7 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         else:
             output("Enabled coinpaper-lite.timer")
     if not enable:
-        output("Next: coinpaper-lite apply")
+        output(f"Next: {command} apply")
         output("Then: systemctl --user enable --now coinpaper-lite.timer")
     return status
 
