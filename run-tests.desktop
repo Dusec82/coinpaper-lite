@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Coinpaper Lite: все тесты
+Comment=Запустить полный набор тестов в изолированной среде
+Exec=/bin/bash -c "cd \\"\\$(dirname \\"\\$1\\")\\" && exec ./run-tests.sh" bash %k
+Icon=utilities-terminal
+Terminal=true
+Categories=Development;

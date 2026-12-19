@@ -47,7 +47,7 @@ class GSettingsAdapterTest(unittest.TestCase):
                 self.assertEqual(_parse_gvariant(gget(adapter.schema, key)),
                                  _parse_gvariant(before["values"][key]))
 
-    def test_cinnamon_and_mate_schemas(self):
+    def test_mate_schema(self):
         base = tempdir(self)
         schemas = make_schemas(base, gnome=False)
         env = base_env(base, GSETTINGS_SCHEMA_DIR=(
@@ -55,15 +55,6 @@ class GSettingsAdapterTest(unittest.TestCase):
         image = base / "frame #1.png"
         image.write_bytes(b"png")
         with environ(env):
-            gset("org.cinnamon.desktop.background", "picture-uri", "'file:///old/c.png'")
-            cinnamon = GSettingsAdapter("cinnamon")
-            backup = cinnamon.capture_backup()
-            cinnamon.apply(image)
-            self.assertEqual(_parse_gvariant(gget(cinnamon.schema, "picture-uri")),
-                             image.resolve().as_uri())
-            cinnamon.restore(backup)
-            self.assertEqual(_parse_gvariant(gget(cinnamon.schema, "picture-uri")),
-                             "file:///old/c.png")
             mate = GSettingsAdapter("mate")
             gset("org.mate.background", "picture-filename",
                  _quote_gvariant("/old/wall paper's.png"))
@@ -344,7 +335,6 @@ config.write_text("[Desktop]\\nWallpaper=" + wallpaper + "\\nWallpaperMode=zoom\
 class DetectionTest(unittest.TestCase):
     def test_detection(self):
         self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}), "gnome")
-        self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "X-Cinnamon"}), "cinnamon")
         self.assertEqual(detect_desktop({"DESKTOP_SESSION": "mate"}), "mate")
         self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "XFCE"}), "xfce")
         self.assertEqual(detect_desktop({"XDG_CURRENT_DESKTOP": "LXQt"}), "lxqt")

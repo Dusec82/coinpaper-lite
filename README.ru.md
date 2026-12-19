@@ -216,7 +216,12 @@ systemctl и удаляют приложение, ссылку, юниты и в
 python3 -B delivery.py ../coinpaper-core
 python3 -B build.py ../coinpaper-core
 python3 -B -m unittest discover -s tests -v
+python3 -B -m unittest tests.test_cinnamon -v
 ```
+
+Полный набор тестов можно запустить двойным щелчком по `run-tests.sh` или
+`run-tests.desktop`. Скрипт сам находит изолированную среду и сохраняет отчёт
+в `test-report.log`.
 
 `delivery.py` сверяет [core.lock](core.lock), список файлов и каждый blob с
 объектами Git тега в `coinpaper-core`. Проверяется происхождение, а не только

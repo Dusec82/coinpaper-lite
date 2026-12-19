@@ -213,28 +213,6 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(metadata["managed_venv"])
         self.assertEqual(self.run_installed("--version").returncode, 0)
 
-    def test_auto_config_detects_desktop_and_resolution(self):
-        fake = self.base / "bin"
-        fake.mkdir()
-        xrandr = fake / "xrandr"
-        xrandr.write_text("#!/bin/sh\necho '   1366x768     60.00*+'\n")
-        xrandr.chmod(0o755)
-        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"],
-                   XDG_CURRENT_DESKTOP="X-Cinnamon")
-        result = self.run_install("--auto-config", env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        config = json.loads(self.paths.config_file.read_text())
-        self.assertEqual((config["width"], config["height"]), (1366, 768))
-        self.assertEqual(config["desktop"], "cinnamon")
-        self.assertNotIn("Environment=XDG_CURRENT_DESKTOP",
-                         (self.units / "coinpaper-lite.service").read_text())
-        config["width"] = 800
-        self.paths.config_file.write_text(json.dumps(config, indent=2) + "\n")
-        again = self.run_install("--auto-config", env=env)
-        self.assertEqual(again.returncode, 0, again.stderr)
-        config = json.loads(self.paths.config_file.read_text())
-        self.assertEqual(config["width"], 800)
-
     def test_apply_option_sets_first_wallpaper(self):
         self.write_config(width=640, height=360, scene="Landscape")
         write_cache(self.paths, make_snapshot(end=1720785600))

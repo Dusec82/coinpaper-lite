@@ -210,7 +210,12 @@ calls and `--keep-venv` keeps the virtualenv.
 python3 -B delivery.py ../coinpaper-core
 python3 -B build.py ../coinpaper-core
 python3 -B -m unittest discover -s tests -v
+python3 -B -m unittest tests.test_cinnamon -v
 ```
+
+Double-click `run-tests.sh` or `run-tests.desktop` to run the complete suite.
+The script locates the isolated test environment itself and writes the report
+to `test-report.log`.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
