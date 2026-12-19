@@ -100,7 +100,7 @@ data = json.loads(state.read_text()) if state.exists() else {"props": {}}
 props = data["props"]
 args = sys.argv[1:]
 channel = prop = typ = value = None
-remove = list_ = False
+remove = list_ = create = False
 i = 0
 while i < len(args):
     a = args[i]
@@ -116,6 +116,8 @@ while i < len(args):
         list_ = True; i += 1
     elif a == "-r":
         remove = True; i += 1
+    elif a in ("-n", "--create"):
+        create = True; i += 1
     else:
         sys.exit(2)
 if channel != "xfce4-desktop":
@@ -126,6 +128,12 @@ if list_:
 if remove:
     props.pop(prop, None)
 elif typ is not None and value is not None:
+    if prop not in props and not create:
+        sys.stderr.write(f'Property "{prop}" does not exist. Use --create.\\n')
+        sys.exit(1)
+    if prop in props and create:
+        sys.stderr.write(f'Property "{prop}" already exists.\\n')
+        sys.exit(1)
     props[prop] = {"type": typ, "value": int(value) if typ == "int" else value}
 elif prop is not None:
     if prop not in props:

@@ -161,9 +161,12 @@ class XfceAdapter:
     def _get(self, prop):
         return _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop]).stdout.rstrip("\r\n")
 
-    def _set(self, prop, kind, value):
-        _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop, "-t", kind,
-              "-s", str(value)])
+    def _set(self, prop, kind, value, *, create=False):
+        command = ["xfconf-query", "-c", self.CHANNEL, "-p", prop, "-t", kind,
+                   "-s", str(value)]
+        if create:
+            command.append("--create")
+        _run(command)
 
     def _remove(self, prop):
         _run(["xfconf-query", "-c", self.CHANNEL, "-p", prop, "-r"])
@@ -201,7 +204,8 @@ class XfceAdapter:
         image = str(Path(image).resolve())
         for prop in last_images:
             self._set(prop, "string", image)
-            self._set(self._style_property(prop), "int", self.STYLE_ZOOMED)
+            style = self._style_property(prop)
+            self._set(style, "int", self.STYLE_ZOOMED, create=style not in properties)
 
     def restore(self, state):
         entries = state.get("entries")
