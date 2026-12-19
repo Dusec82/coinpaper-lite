@@ -231,6 +231,14 @@ totals. Exit codes are 0 for PASS, 1 for FAIL and 2 for INCOMPLETE (skipped
 checks). When `../coinpaper-core` is present, it is mounted read-only inside
 the sandbox for the Core delivery tests.
 
+`xfce-extended-test.py` is the extended live check for XFCE after the basic
+desktop kit: it installs alpha.9 when needed, drives the settings window and
+one-minute timer interval, records scaling and multi-monitor confirmations,
+runs a real suspend and reboot (resuming from a state file), then uninstalls
+alpha.9 and verifies wallpaper restoration. Run it as the desktop user in an
+XFCE session with `python3 -B xfce-extended-test.py`; the log is written to
+`~/coinpaper-lite-xfce-extended.log`.
+
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
 rather than trusting the vendored hashes. For an intentional update or
