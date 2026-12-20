@@ -539,6 +539,7 @@ config.write_text(text)
         with environ(self.env):
             adapter = LxqtAdapter(self.env)
             backup = adapter.capture_backup()
+            self.assertTrue(backup["symlink"])
             adapter.apply(image)
             real.write_text(real.read_text() + "FgColor=#ffffff\n")
             adapter.restore(backup)
@@ -547,6 +548,75 @@ config.write_text(text)
         self.assertIn("Wallpaper=/old/original.png", restored)
         self.assertIn("WallpaperMode=centered", restored)
         self.assertIn("FgColor=#ffffff", restored)
+
+    def test_restore_refuses_new_symlink_after_absent_backup(self):
+        user_file = self.base / "user-settings.conf"
+        user_file.write_text(
+            "[Desktop]\nWallpaper=/user/wall.png\n[User]\nkeep=1\n")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            self.assertFalse(backup["exists"])
+            self.assertFalse(backup["symlink"])
+            self.config.parent.mkdir(parents=True)
+            self.config.symlink_to(user_file)
+            with self.assertRaises(AdapterError):
+                adapter.restore(backup)
+        self.assertTrue(self.config.is_symlink())
+        self.assertEqual(self.config.resolve(), user_file.resolve())
+        self.assertEqual(
+            user_file.read_text(),
+            "[Desktop]\nWallpaper=/user/wall.png\n[User]\nkeep=1\n")
+        self.assertFalse(self.log.exists())
+
+    def test_restore_refuses_new_symlink_after_existing_backup(self):
+        original = "[Desktop]\nWallpaper=/old/original.png\n"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(original)
+        user_file = self.base / "user-settings.conf"
+        user_file.write_text("[Desktop]\nWallpaper=/user/wall.png\n")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            self.config.unlink()
+            self.config.symlink_to(user_file)
+            with self.assertRaises(AdapterError):
+                adapter.restore(backup)
+        self.assertTrue(self.config.is_symlink())
+        self.assertEqual(user_file.read_text(),
+                         "[Desktop]\nWallpaper=/user/wall.png\n")
+        self.assertFalse(self.log.exists())
+
+    def test_restore_refuses_new_dangling_symlink(self):
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            missing_target = self.base / "missing-target.conf"
+            self.config.parent.mkdir(parents=True)
+            self.config.symlink_to(missing_target)
+            with self.assertRaises(AdapterError):
+                adapter.restore(backup)
+        self.assertTrue(self.config.is_symlink())
+        self.assertFalse(missing_target.exists())
+        self.assertFalse(self.log.exists())
+
+    def test_restore_previously_dangling_symlink_keeps_target(self):
+        missing_target = self.base / "target.conf"
+        self.config.parent.mkdir(parents=True)
+        self.config.symlink_to(missing_target)
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            self.assertTrue(backup["symlink"])
+            self.assertFalse(backup["exists"])
+            adapter.apply(image)
+            self.assertTrue(missing_target.exists())
+            adapter.restore(backup)
+        self.assertTrue(self.config.is_symlink())
+        self.assertTrue(missing_target.exists())
+        self.assertNotIn("Wallpaper=", missing_target.read_text())
 
     def test_restore_legacy_backup_preserves_user_settings(self):
         original = (

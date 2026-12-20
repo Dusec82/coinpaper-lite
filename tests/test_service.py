@@ -12,7 +12,8 @@ from support import (base_env, environ, make_config, make_snapshot, paths_for,
                      tempdir, write_cache)
 
 from coinpaper_lite import service
-from coinpaper_lite.adapters import AdapterError, _parse_gvariant
+from coinpaper_lite.adapters import (AdapterError, LxqtAdapter, _parse_gvariant,
+                                     backup_record)
 from coinpaper_lite.service import ServiceError, apply_cycle, restore, stats_summary
 
 
@@ -192,6 +193,24 @@ class ServiceTest(unittest.TestCase):
                 with self.assertRaises(AdapterError):
                     restore(self.paths, env=self.env)
             self.assertTrue(service.backup_path(self.paths).exists())
+
+    def test_lxqt_new_symlink_restore_failure_keeps_backup(self):
+        config = self.paths.config_home / "pcmanfm-qt/lxqt/settings.conf"
+        user_file = self.base / "user-settings.conf"
+        user_file.write_text("[Desktop]\nWallpaper=/user/wall.png\n")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = backup_record(adapter)
+            self.assertFalse(backup["state"]["symlink"])
+            config.parent.mkdir(parents=True)
+            config.symlink_to(user_file)
+            service._write_backup(self.paths, backup)
+            with self.assertRaises(AdapterError):
+                restore(self.paths, env=self.env)
+        self.assertTrue(service.backup_path(self.paths).exists())
+        self.assertTrue(config.is_symlink())
+        self.assertEqual(user_file.read_text(),
+                         "[Desktop]\nWallpaper=/user/wall.png\n")
 
     def test_stats_summary(self):
         with environ(self.env):

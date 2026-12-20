@@ -392,6 +392,14 @@ class LxqtAdapter:
             return None
 
     def capture_backup(self):
+        config_link = self.config_file.is_symlink()
+        link_target = None
+        if config_link:
+            try:
+                link_target = os.readlink(self.config_file)
+            except OSError as error:
+                raise AdapterError(
+                    "cannot read LXQt settings symlink: " + str(error)) from None
         if self.config_file.is_file():
             try:
                 text = self.config_file.read_text(encoding="utf-8")
@@ -401,6 +409,8 @@ class LxqtAdapter:
             return {
                 "format": 2,
                 "exists": True,
+                "symlink": config_link,
+                "symlink_target": link_target,
                 "wallpaper": self._wallpaper_from(text.encode("utf-8")),
                 "wallpaper_keys": self._wallpaper_key_fields(text),
             }
@@ -411,6 +421,8 @@ class LxqtAdapter:
         return {
             "format": 2,
             "exists": False,
+            "symlink": config_link,
+            "symlink_target": link_target,
             "wallpaper": self._system_wallpaper(),
             "wallpaper_keys": keys,
         }
@@ -551,7 +563,30 @@ class LxqtAdapter:
             raise AdapterError("backup has no LXQt wallpaper state")
         original_exists = bool(state.get("exists"))
         desired_keys = self._backup_wallpaper_keys(state)
-        config_link = self.config_file.is_symlink()
+        original_link = bool(state.get("symlink", False))
+        original_target = state.get("symlink_target")
+        current_link = self.config_file.is_symlink()
+        current_target = None
+        if current_link:
+            try:
+                current_target = os.readlink(self.config_file)
+            except OSError as error:
+                raise AdapterError(
+                    "cannot read LXQt settings symlink: " + str(error)) from None
+            if not original_link:
+                raise AdapterError(
+                    "LXQt settings.conf became a symlink after backup; "
+                    "refusing to modify it")
+            if (not isinstance(original_target, str)
+                    or current_target != original_target):
+                raise AdapterError(
+                    "LXQt settings.conf symlink changed after backup; "
+                    "refusing to modify it")
+        elif original_link:
+            raise AdapterError(
+                "LXQt settings.conf symlink is missing after backup; "
+                "refusing to restore")
+        config_link = current_link
         if config_link:
             try:
                 config_path = self.config_file.resolve()
@@ -581,6 +616,22 @@ class LxqtAdapter:
             _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper])
         try:
             if remove_file:
+                if config_link:
+                    # Never unlink the target of a symlink, even if the
+                    # original configuration had no target file yet.
+                    if not config_exists:
+                        return
+                    mode = 0o644
+                    try:
+                        mode = config_path.stat().st_mode & 0o777
+                    except OSError:
+                        pass
+                    atomic_write(config_path, target_text.encode("utf-8"), mode=mode)
+                    if config_path.read_text(encoding="utf-8") != target_text:
+                        raise AdapterError("LXQt settings were not restored")
+                    if not self.config_file.is_symlink():
+                        raise AdapterError("LXQt settings symlink was not preserved")
+                    return
                 config_path.unlink(missing_ok=True)
                 if config_path.exists():
                     raise AdapterError("LXQt settings file could not be removed")
