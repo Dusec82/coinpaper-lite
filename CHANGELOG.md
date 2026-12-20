@@ -2,9 +2,8 @@
 
 ## Core
 
-- Integration of the stable Coinpaper Core v0.1.1 is performed after its
-  publication; the exact bundled revision is recorded in
-  `coinpaper_lite/core/origin.json` and `core.lock`.
+- Bundled Coinpaper Core updated to stable v0.1.1; the exact revision is
+  recorded in `coinpaper_lite/core/origin.json` and `core.lock`.
 
 ## Installation, update and removal
 
