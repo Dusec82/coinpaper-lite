@@ -153,6 +153,7 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
         "apply": None,
     }
     if systemctl:
+        timer_was_enabled, _ = _systemctl(["is-enabled", "coinpaper-lite.timer"], env)
         steps = (
             ("reloaded", ["daemon-reload"]),
             ("enabled", ["enable", "coinpaper-lite.timer"]),
@@ -172,8 +173,7 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
             _restore_files(snapshot)
             rollback_errors = []
             if result["systemd"]["reloaded"]:
-                timer_path = paths.config_home / "systemd/user/coinpaper-lite.timer"
-                if result["systemd"]["enabled"] and snapshot.get(timer_path) is None:
+                if result["systemd"]["enabled"] and not timer_was_enabled:
                     ok, error = _systemctl(["disable", "coinpaper-lite.timer"], env)
                     if not ok:
                         rollback_errors.append("disable: " + str(error))

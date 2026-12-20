@@ -26,6 +26,10 @@ class UnitsTest(unittest.TestCase):
         unit = service_unit("/home/u/a$b/100%/coinpaper-lite")
         self.assertIn("ExecStart=/home/u/a$$b/100%%/coinpaper-lite apply", unit)
 
+    def test_service_unit_does_not_freeze_desktop(self):
+        unit = service_unit("/home/u/coinpaper-lite", "xfce")
+        self.assertNotIn("Environment=XDG_CURRENT_DESKTOP", unit)
+
 
 if __name__ == "__main__":
     unittest.main()

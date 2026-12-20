@@ -176,8 +176,9 @@ original desktop session first, then run the cycle in the new desktop.
 The same image is used for every monitor. Per-screen scenes and images are
 not part of this preliminary version. `detect_desktop` reads
 `XDG_CURRENT_DESKTOP`, `XDG_SESSION_DESKTOP` and `DESKTOP_SESSION`. The service
-unit records the detected desktop in its environment because the systemd user
-manager does not always inherit the graphical session variables.
+unit does not freeze a desktop: with `desktop=auto` it resolves the active
+session environment on every run. If the systemd user manager does not pass
+the graphical session variables, set `desktop` explicitly.
 
 ## Uninstall and restore
 

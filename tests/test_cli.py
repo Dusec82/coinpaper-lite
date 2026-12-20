@@ -130,7 +130,7 @@ class CliTest(unittest.TestCase):
         paths = json.loads(result.stdout)
         service_text = Path(paths["service"]).read_text()
         timer_text = Path(paths["timer"]).read_text()
-        self.assertIn("Environment=XDG_CURRENT_DESKTOP=xfce", service_text)
+        self.assertNotIn("Environment=XDG_CURRENT_DESKTOP", service_text)
         self.assertIn("ExecStart=/opt/lite/coinpaper-lite apply", service_text)
         self.assertIn("OnUnitActiveSec=7min", timer_text)
         self.assertEqual(self.cli("init", "--force", "--desktop", "gnome",

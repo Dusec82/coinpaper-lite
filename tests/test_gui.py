@@ -155,6 +155,39 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(calls.count(["daemon-reload"]), 2)
         self.assertIn(["restart", "coinpaper-lite.timer"], calls)
 
+    def test_systemd_restart_failure_disables_previously_disabled_timer(self):
+        original = make_config(scene="Landscape", city="Moscow",
+                               interval_minutes=5)
+        save(self.paths, original)
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        write_units(self.paths, original, launcher, self.env)
+        calls = []
+
+        def fake_systemctl(args, env):
+            calls.append(list(args))
+            if args == ["is-enabled", "coinpaper-lite.timer"]:
+                return False, "disabled"
+            if args == ["restart", "coinpaper-lite.timer"]:
+                return False, "restart failed"
+            return True, None
+
+        updated = make_config(
+            scene="Zen", city="Moscow", interval_minutes=7,
+            desktop="cinnamon", language="ru")
+        with patch.object(settings, "_systemctl", side_effect=fake_systemctl), \
+                patch.object(settings, "_run_apply") as run_apply:
+            with self.assertRaises(settings.SettingsError):
+                settings.save_settings(
+                    self.env, updated, launcher=launcher,
+                    systemctl=True, apply=True)
+        run_apply.assert_not_called()
+        self.assertIn(["is-enabled", "coinpaper-lite.timer"], calls)
+        self.assertIn(["disable", "coinpaper-lite.timer"], calls)
+        self.assertLess(calls.index(["disable", "coinpaper-lite.timer"]),
+                        len(calls) - 1 - calls[::-1].index(["daemon-reload"]))
+
     def test_settings_command_is_registered(self):
         parser = build_parser()
         args = parser.parse_args(["settings"])

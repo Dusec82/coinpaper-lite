@@ -66,7 +66,7 @@ class InstallTest(unittest.TestCase):
         service = (self.units / "coinpaper-lite.service").read_text()
         timer = (self.units / "coinpaper-lite.timer").read_text()
         self.assertIn("ExecStart=" + str(launcher) + " apply", service)
-        self.assertIn("Environment=XDG_CURRENT_DESKTOP=gnome", service)
+        self.assertNotIn("Environment=XDG_CURRENT_DESKTOP", service)
         self.assertIn("OnUnitActiveSec=5min", timer)
         config = json.loads(self.paths.config_file.read_text())
         config["interval_minutes"] = 9
@@ -732,6 +732,40 @@ class InstallTest(unittest.TestCase):
                                   output=lambda message: None)
         self.assertFalse(venv.exists())
         self.assertFalse(self.paths.config_file.exists())
+
+    def test_failed_venv_creation_cleans_partial_directory_and_allows_retry(self):
+        venv = self.base / "partial-venv"
+        attempts = {"count": 0}
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                attempts["count"] += 1
+                if attempts["count"] == 1:
+                    (venv / "bin").mkdir(parents=True)
+                    (venv / "bin/python").write_text("partial")
+                    (venv / "leftover").write_text("leftover")
+                    return subprocess.CompletedProcess(args, 1, stderr="ensurepip failed")
+                (venv / "bin").mkdir(parents=True)
+                python = venv / "bin/python3"
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(installer.InstallError):
+                installer.setup_venv(self.env, venv, output=lambda message: None)
+            self.assertFalse(venv.exists())
+            with patch.object(
+                    installer, "probe_python",
+                    return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
+                python, managed = installer.setup_venv(
+                    self.env, venv, output=lambda message: None)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        self.assertTrue((venv / installer.VENV_MARKER).is_file())
 
     def test_install_apply_skipped_is_reported_as_failure(self):
         self.paths.state_dir.mkdir(parents=True, exist_ok=True)

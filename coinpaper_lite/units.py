@@ -2,7 +2,6 @@
 import os
 from pathlib import Path
 
-from .adapters import AdapterError, detect_desktop
 from .util import atomic_write
 
 
@@ -17,6 +16,8 @@ def _exec_arg(value):
 
 
 def service_unit(launcher, detected_desktop=None):
+    # Never freeze XDG_CURRENT_DESKTOP in the unit: desktop=auto must resolve
+    # the active session environment on each run.
     lines = [
         "[Unit]",
         "Description=Coinpaper Lite static wallpaper refresh",
@@ -25,8 +26,6 @@ def service_unit(launcher, detected_desktop=None):
         "[Service]",
         "Type=oneshot",
     ]
-    if detected_desktop:
-        lines.append("Environment=XDG_CURRENT_DESKTOP=" + detected_desktop)
     lines.append("ExecStart=" + _exec_arg(launcher) + " apply")
     return "\n".join(lines) + "\n"
 
@@ -52,14 +51,8 @@ def write_units(paths, config, launcher, env=None):
     env = os.environ if env is None else env
     directory = paths.config_home / "systemd/user"
     directory.mkdir(parents=True, exist_ok=True)
-    detected = None
-    if config["desktop"] == "auto":
-        try:
-            detected = detect_desktop(env)
-        except AdapterError:
-            detected = None
     service = directory / "coinpaper-lite.service"
     timer = directory / "coinpaper-lite.timer"
-    atomic_write(service, service_unit(launcher, detected).encode(), mode=0o644)
+    atomic_write(service, service_unit(launcher).encode(), mode=0o644)
     atomic_write(timer, timer_unit(config["interval_minutes"]).encode(), mode=0o644)
     return service, timer

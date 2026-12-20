@@ -252,6 +252,23 @@ def _write_marker(venv_path):
         {"managed_by": "coinpaper-lite", "pyside6": PYSIDE_VERSION}, sort_keys=True) + "\n")
 
 
+def _cleanup_partial_venv(venv_path, existed_before):
+    venv_path = Path(venv_path)
+    try:
+        if venv_path.is_symlink() or not venv_path.is_dir():
+            return
+        if existed_before:
+            for child in list(venv_path.iterdir()):
+                if child.is_symlink() or child.is_file():
+                    child.unlink()
+                elif child.is_dir():
+                    shutil.rmtree(child)
+        else:
+            shutil.rmtree(venv_path)
+    except OSError:
+        pass
+
+
 def setup_venv(env, venv_path, output=print):
     """Create or reuse a virtualenv and ensure the pinned PySide6 is available."""
     venv_path = _absolute_path(venv_path)
@@ -261,6 +278,7 @@ def setup_venv(env, venv_path, output=print):
         raise InstallError("virtualenv path is not a directory: " + str(venv_path))
     managed = _marker_data(venv_path) is not None
     created_here = False
+    venv_existed_before = venv_path.exists()
     python = venv_path / "bin/python3"
     if not python.exists():
         if venv_path.exists() and any(venv_path.iterdir()):
@@ -268,20 +286,24 @@ def setup_venv(env, venv_path, output=print):
         venv_path.parent.mkdir(parents=True, exist_ok=True)
         output("Creating user virtualenv " + str(venv_path))
         try:
-            created = subprocess.run(
-                [sys.executable, "-m", "venv", str(venv_path)],
-                env=env, capture_output=True, text=True, timeout=180)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise InstallError("cannot create virtualenv: " + str(error)) from None
-        if created.returncode != 0:
-            detail = (created.stderr or created.stdout).strip()
-            raise InstallError(
-                "cannot create virtualenv; install python3-venv first "
-                "(for example: sudo apt install python3-venv)" +
-                (": " + detail.splitlines()[-1] if detail else ""))
-        _write_marker(venv_path)
-        managed = True
-        created_here = True
+            try:
+                created = subprocess.run(
+                    [sys.executable, "-m", "venv", str(venv_path)],
+                    env=env, capture_output=True, text=True, timeout=180)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise InstallError("cannot create virtualenv: " + str(error)) from None
+            if created.returncode != 0:
+                detail = (created.stderr or created.stdout).strip()
+                raise InstallError(
+                    "cannot create virtualenv; install python3-venv first "
+                    "(for example: sudo apt install python3-venv)" +
+                    (": " + detail.splitlines()[-1] if detail else ""))
+            _write_marker(venv_path)
+            managed = True
+            created_here = True
+        except BaseException:
+            _cleanup_partial_venv(venv_path, venv_existed_before)
+            raise
     try:
         if not python.exists():
             python = venv_path / "bin/python"
@@ -326,7 +348,7 @@ def setup_venv(env, venv_path, output=print):
         return python, managed
     except BaseException:
         if created_here:
-            shutil.rmtree(venv_path, ignore_errors=True)
+            _cleanup_partial_venv(venv_path, venv_existed_before)
         raise
 
 
@@ -548,26 +570,36 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         candidate_venv = None
     else:
         candidate_venv = _absolute_path(default_venv(env))
-    venv_existed_before = (
-        (candidate_venv.exists() or candidate_venv.is_symlink())
-        if candidate_venv is not None else None)
+    venv_existed_before = False
+    venv_had_content_before = False
+    if candidate_venv is not None and (
+            candidate_venv.exists() or candidate_venv.is_symlink()):
+        venv_existed_before = True
+        try:
+            venv_had_content_before = (
+                candidate_venv.is_symlink()
+                or not candidate_venv.is_dir()
+                or any(candidate_venv.iterdir()))
+        except OSError:
+            venv_had_content_before = True
     python_path, venv_used, managed_venv = select_python(
         env, setup_venv_requested=setup_venv_requested, venv_dir=venv_dir,
         python=python, output=output)
     output(config_message)
     newly_created_venv = None
+    newly_created_venv_existed = False
     if venv_used and managed_venv and candidate_venv is not None:
         selected_venv = Path(venv_used)
-        if selected_venv == candidate_venv and not venv_existed_before:
+        if selected_venv == candidate_venv and not venv_had_content_before:
             newly_created_venv = selected_venv
+            newly_created_venv_existed = venv_existed_before
     try:
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
     except BaseException:
-        if (newly_created_venv is not None and newly_created_venv.is_dir()
-                and not newly_created_venv.is_symlink()
+        if (newly_created_venv is not None
                 and _marker_data(newly_created_venv) is not None):
-            shutil.rmtree(newly_created_venv, ignore_errors=True)
+            _cleanup_partial_venv(newly_created_venv, newly_created_venv_existed)
         raise
     try:
         _copy_package(staging, python_path, target_dir)
@@ -591,10 +623,9 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         for path, state in reversed(list(snapshots.items())):
             _restore_path(path, state)
         shutil.rmtree(staging, ignore_errors=True)
-        if (newly_created_venv is not None and newly_created_venv.is_dir()
-                and not newly_created_venv.is_symlink()
+        if (newly_created_venv is not None
                 and _marker_data(newly_created_venv) is not None):
-            shutil.rmtree(newly_created_venv, ignore_errors=True)
+            _cleanup_partial_venv(newly_created_venv, newly_created_venv_existed)
         raise
     on_path = str(bindir) in env.get("PATH", "").split(os.pathsep)
     command = "coinpaper-lite" if on_path else str(link)
