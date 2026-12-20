@@ -1,4 +1,5 @@
 """User-level install, configuration, first apply and removal for Coinpaper Lite."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -220,10 +221,50 @@ def _is_owned_unit(path, *, timer=False):
     return "ExecStart=" in text
 
 
-def _write_marker(venv_path):
+def _write_marker(venv_path, *, state="creating", tainted=False, manifest=None):
     marker = Path(venv_path) / VENV_MARKER
-    marker.write_text(json.dumps(
-        {"managed_by": "coinpaper-lite", "pyside6": PYSIDE_VERSION}, sort_keys=True) + "\n")
+    data = {
+        "managed_by": "coinpaper-lite",
+        "pyside6": PYSIDE_VERSION,
+        "state": state,
+        "tainted": bool(tainted),
+    }
+    if manifest is not None:
+        data["manifest"] = manifest
+    marker.write_text(json.dumps(data, sort_keys=True) + "\n")
+
+
+def _venv_manifest(venv_path):
+    """Return a manifest of every entry below venv_path except its marker."""
+    venv_path = Path(venv_path)
+    manifest = {}
+    for root, directories, files in os.walk(venv_path, followlinks=False):
+        root_path = Path(root)
+        for name in list(directories) + files:
+            path = root_path / name
+            relative = path.relative_to(venv_path).as_posix()
+            if relative == VENV_MARKER:
+                continue
+            if path.is_symlink():
+                manifest[relative] = ["link", os.readlink(path)]
+            elif path.is_dir():
+                manifest[relative] = ["dir"]
+            elif path.is_file():
+                digest = hashlib.sha256()
+                with path.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                manifest[relative] = [
+                    "file", path.stat().st_size, digest.hexdigest()]
+            else:
+                manifest[relative] = ["other"]
+    return manifest
+
+
+def _venv_matches_manifest(venv_path, manifest):
+    if not isinstance(manifest, dict) or not manifest:
+        return False
+    return _venv_manifest(venv_path) == manifest
 
 
 def setup_venv(env, venv_path, output=print):
@@ -233,11 +274,21 @@ def setup_venv(env, venv_path, output=print):
         raise InstallError("refusing a symlinked virtualenv path: " + str(venv_path))
     if venv_path.exists() and not venv_path.is_dir():
         raise InstallError("virtualenv path is not a directory: " + str(venv_path))
-    managed = _marker_data(venv_path) is not None
+    marker_data = _marker_data(venv_path)
+    managed = marker_data is not None
+    tainted = False
+    if managed and (
+            marker_data.get("state") != "complete"
+            or marker_data.get("tainted")
+            or not isinstance(marker_data.get("manifest"), dict)):
+        tainted = True
+    created_this_call = False
     python = venv_path / "bin/python3"
     if not python.exists():
         if venv_path.exists() and not managed and any(venv_path.iterdir()):
             raise InstallError("path exists and is not a virtual environment: " + str(venv_path))
+        if managed:
+            tainted = True
         venv_path.parent.mkdir(parents=True, exist_ok=True)
         output("Creating user virtualenv " + str(venv_path))
         try:
@@ -245,7 +296,7 @@ def setup_venv(env, venv_path, output=print):
                 venv_path.mkdir(mode=0o755)
             if venv_path.is_symlink() or not venv_path.is_dir():
                 raise InstallError("virtualenv path is not a directory: " + str(venv_path))
-            _write_marker(venv_path)
+            _write_marker(venv_path, state="creating", tainted=tainted)
         except OSError as error:
             raise InstallError(
                 f"cannot prepare virtualenv directory {venv_path}: {error}; "
@@ -266,6 +317,13 @@ def setup_venv(env, venv_path, output=print):
                 "(for example: sudo apt install python3-venv)" +
                 (": " + detail.splitlines()[-1] if detail else "") +
                 f"; partial virtualenv kept at {venv_path}")
+        try:
+            _write_marker(venv_path, state="created", tainted=tainted)
+        except OSError as error:
+            raise InstallError(
+                f"cannot update virtualenv marker: {error}; "
+                f"partial virtualenv kept at {venv_path}") from None
+        created_this_call = True
         if not python.exists():
             python = venv_path / "bin/python"
         if not python.exists():
@@ -279,7 +337,21 @@ def setup_venv(env, venv_path, output=print):
             raise InstallError("virtualenv has no Python executable: " + str(venv_path))
         ok, version, qt_version, error = probe_python(python, env)
         if ok and version == PYSIDE_VERSION:
+            if managed and tainted:
+                _write_marker(venv_path, state="complete", tainted=True)
+            elif managed and created_this_call:
+                try:
+                    manifest = _venv_manifest(venv_path)
+                except OSError:
+                    manifest = None
+                if manifest is not None:
+                    _write_marker(venv_path, state="complete", tainted=False,
+                                  manifest=manifest)
+                else:
+                    _write_marker(venv_path, state="complete", tainted=True)
             return python, managed
+        if not created_this_call:
+            tainted = True
         if ok:
             output(f"Found PySide6 {version}; installing {PYSIDE_VERSION} in {venv_path}")
         else:
@@ -313,6 +385,19 @@ def setup_venv(env, venv_path, output=print):
         if not ok or version != PYSIDE_VERSION:
             raise InstallError(
                 "PySide6 " + PYSIDE_VERSION + " is still unavailable after installation")
+        if managed:
+            if created_this_call and not tainted:
+                try:
+                    manifest = _venv_manifest(venv_path)
+                except OSError:
+                    manifest = None
+                if manifest is not None:
+                    _write_marker(venv_path, state="complete", tainted=False,
+                                  manifest=manifest)
+                else:
+                    _write_marker(venv_path, state="complete", tainted=True)
+            else:
+                _write_marker(venv_path, state="complete", tainted=True)
         return python, managed
     except BaseException as error:
         if isinstance(error, InstallError) and "partial virtualenv kept at" in str(error):
@@ -705,6 +790,19 @@ def _remove_managed_venv(metadata, output):
         return
     if venv_path.is_symlink() or not venv_path.is_dir():
         output(f"Kept virtualenv {venv_path} (unexpected path type)")
+        return
+    if (marker.get("state") != "complete" or marker.get("tainted")
+            or not isinstance(marker.get("manifest"), dict)):
+        output(f"Kept virtualenv {venv_path} (ownership cannot be verified)")
+        return
+    try:
+        matches = _venv_matches_manifest(venv_path, marker["manifest"])
+    except OSError as error:
+        output(f"Kept virtualenv {venv_path} (cannot verify contents: {error})")
+        return
+    if not matches:
+        output(f"Kept virtualenv {venv_path} "
+               "(contents changed or unknown files found)")
         return
     shutil.rmtree(venv_path)
     output(f"Removed installer-managed virtualenv {venv_path}")

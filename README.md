@@ -84,7 +84,9 @@ configuration, saved wallpaper backup and virtualenv are preserved.
 
 `./uninstall.sh` or `coinpaper-lite uninstall` restores the wallpaper saved
 before the first apply, disables and removes the user timer and units, removes
-the application, link and desktop launcher, and deletes the installer-managed virtualenv.
+the application, link and desktop launcher. The installer-managed virtualenv is
+removed only when its ownership is verified by the saved manifest; a partial or
+modified virtualenv is kept and its path is reported.
 `--keep-venv` preserves it; `--purge` also removes configuration, state and
 quote cache.
 

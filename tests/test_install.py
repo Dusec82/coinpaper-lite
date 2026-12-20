@@ -276,7 +276,13 @@ class InstallTest(unittest.TestCase):
                             str(venv)], check=True)
             if managed:
                 (venv / installer.VENV_MARKER).write_text(json.dumps(
-                    {"managed_by": "coinpaper-lite", "pyside6": "6.12.1"}) + "\n")
+                    {
+                        "managed_by": "coinpaper-lite",
+                        "pyside6": installer.PYSIDE_VERSION,
+                        "state": "complete",
+                        "tainted": False,
+                        "manifest": installer._venv_manifest(venv),
+                    }) + "\n")
             installed = self.run_install("--venv-dir", str(venv), env=env)
             self.assertEqual(installed.returncode, 0, installed.stderr)
             data = Path(env["XDG_DATA_HOME"]) / "coinpaper-lite"
@@ -618,7 +624,13 @@ class InstallTest(unittest.TestCase):
             [sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
             check=True)
         (venv / installer.VENV_MARKER).write_text(json.dumps(
-            {"managed_by": "coinpaper-lite", "pyside6": installer.PYSIDE_VERSION}) + "\n")
+            {
+                "managed_by": "coinpaper-lite",
+                "pyside6": installer.PYSIDE_VERSION,
+                "state": "complete",
+                "tainted": False,
+                "manifest": installer._venv_manifest(venv),
+            }) + "\n")
         relative = os.path.relpath(str(venv), Path.cwd())
         result = self.run_install("--venv-dir", relative)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -826,6 +838,76 @@ class InstallTest(unittest.TestCase):
         self.assertTrue((venv / installer.VENV_MARKER).is_file())
         self.assertIn("partial virtualenv kept at", str(raised.exception))
         self.assertIn(str(venv), str(raised.exception))
+
+    def test_uninstall_preserves_tainted_venv_with_foreign_file(self):
+        venv = self.base / "tainted-venv"
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            if "-m" in args and "pip" in args:
+                if "install" in args:
+                    (venv / "foreign.txt").write_text("keep")
+                    raise subprocess.TimeoutExpired(args, 1800)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run), \
+                patch.object(
+                    installer, "probe_python",
+                    return_value=(False, None, None, "missing")):
+            with self.assertRaises(installer.InstallError):
+                installer.setup_venv(self.env, venv, output=lambda message: None)
+        with patch.object(
+                installer, "probe_python",
+                return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
+            python, managed = installer.setup_venv(
+                self.env, venv, output=lambda message: None)
+        self.assertTrue(managed)
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        output = []
+        installer._remove_managed_venv(
+            {"venv": str(venv), "managed_venv": True}, output.append)
+        self.assertTrue(venv.is_dir())
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        self.assertTrue(any("Kept virtualenv" in line and str(venv) in line
+                            for line in output))
+
+    def test_uninstall_keeps_clean_venv_if_contents_changed(self):
+        venv = self.base / "changed-venv"
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run), \
+                patch.object(
+                    installer, "probe_python",
+                    return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
+            installer.setup_venv(self.env, venv, output=lambda message: None)
+        marker = installer._marker_data(venv)
+        self.assertEqual(marker.get("state"), "complete")
+        self.assertFalse(marker.get("tainted"))
+        (venv / "foreign.txt").write_text("keep")
+        output = []
+        installer._remove_managed_venv(
+            {"venv": str(venv), "managed_venv": True}, output.append)
+        self.assertTrue(venv.is_dir())
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        self.assertTrue(any("contents changed" in line for line in output))
 
     def test_venv_creation_commits_into_preexisting_empty_directory(self):
         venv = self.base / "empty-venv"
