@@ -5,22 +5,16 @@ import tempfile
 
 
 def atomic_write(path, data, mode=0o644):
-    """Replace a file atomically, preserving a final symlink."""
+    """Replace a file atomically; a final symlink is replaced, not followed."""
     path = Path(path)
-    target = path
-    if path.is_symlink():
-        try:
-            target = path.resolve(strict=False)
-        except (OSError, RuntimeError) as error:
-            raise OSError(f"cannot resolve symlink {path}: {error}") from None
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix="." + target.name + ".")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix="." + path.name + ".")
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
         os.chmod(tmp, mode)
-        os.replace(tmp, target)
+        os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

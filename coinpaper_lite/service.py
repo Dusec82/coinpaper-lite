@@ -110,6 +110,8 @@ def _append_stats(paths, record):
     line = json.dumps(record, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n"
     path = stats_path(paths)
     try:
+        if path.is_symlink():
+            return False
         if (path.exists()
                 and path.stat().st_size + len(line.encode("utf-8")) > STATS_MAX_BYTES):
             os.replace(path, path.with_name(path.name + ".1"))

@@ -225,6 +225,53 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(self.paths.config_file.is_symlink())
         self.assertEqual(os.readlink(self.paths.config_file), str(real))
 
+    def test_systemd_failure_restores_symlinks_without_touching_targets(self):
+        original = make_config(scene="Landscape", city="Moscow",
+                               interval_minutes=5)
+        self.paths.config_dir.mkdir(parents=True)
+        real_config = self.base / "real-config.json"
+        real_config.write_text(json.dumps(original), encoding="utf-8")
+        real_config.chmod(0o640)
+        self.paths.config_file.symlink_to(real_config)
+        unit_dir = self.paths.config_home / "systemd/user"
+        unit_dir.mkdir(parents=True)
+        real_service = self.base / "real-service"
+        real_service.write_text("old service\n", encoding="utf-8")
+        real_timer = self.base / "real-timer"
+        real_timer.write_text("old timer\n", encoding="utf-8")
+        service_file = unit_dir / "coinpaper-lite.service"
+        timer_file = unit_dir / "coinpaper-lite.timer"
+        service_file.symlink_to(real_service)
+        timer_file.symlink_to(real_timer)
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        config_before = real_config.read_bytes()
+
+        def fake_systemctl(args, env):
+            if args[0] in ("is-enabled", "is-active"):
+                return True, None
+            if args == ["restart", "coinpaper-lite.timer"]:
+                return False, "restart failed"
+            return True, None
+
+        updated = make_config(scene="Zen", city="Moscow")
+        with patch.object(settings, "_systemctl", side_effect=fake_systemctl), \
+                patch.object(settings, "_run_apply") as run_apply:
+            with self.assertRaises(settings.SettingsError):
+                settings.save_settings(
+                    self.env, updated, launcher=launcher,
+                    systemctl=True, apply=True)
+        run_apply.assert_not_called()
+        self.assertTrue(self.paths.config_file.is_symlink())
+        self.assertEqual(os.readlink(self.paths.config_file), str(real_config))
+        self.assertEqual(real_config.read_bytes(), config_before)
+        self.assertEqual(real_config.stat().st_mode & 0o777, 0o640)
+        self.assertTrue(service_file.is_symlink())
+        self.assertTrue(timer_file.is_symlink())
+        self.assertEqual(real_service.read_text(), "old service\n")
+        self.assertEqual(real_timer.read_text(), "old timer\n")
+
     def test_city_index_error_is_reported_as_config_error(self):
         with patch.object(settings.sqlite3, "connect",
                           side_effect=sqlite3.OperationalError("locked")):

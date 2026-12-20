@@ -79,10 +79,12 @@ class ConfigTest(unittest.TestCase):
         real.write_text(json.dumps(make_config()), encoding="utf-8")
         paths.config_file.symlink_to(real)
         self.assertEqual(load(paths)["scene"], "Aurora")
+        target_before = real.read_bytes()
         save(paths, make_config(scene="Zen"))
-        self.assertTrue(paths.config_file.is_symlink())
+        self.assertFalse(paths.config_file.is_symlink())
+        self.assertEqual(real.read_bytes(), target_before)
         self.assertEqual(load(paths)["scene"], "Zen")
-        self.assertEqual(json.loads(real.read_text())["scene"], "Zen")
+        self.assertEqual(json.loads(real.read_text())["scene"], "Aurora")
 
     def test_paths_and_language(self):
         env = {"HOME": "/home/example", "XDG_CONFIG_HOME": "relative", "XDG_STATE_HOME": "/s"}

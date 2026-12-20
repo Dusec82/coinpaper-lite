@@ -312,6 +312,31 @@ class ServiceTest(unittest.TestCase):
                                  env=env, clock=self.clock)
         self.assertEqual(list(external.iterdir()), [])
 
+    def test_symlinked_state_files_do_not_modify_targets(self):
+        service._ensure_state(self.paths)
+        foreign_last = self.base / "foreign-last.json"
+        foreign_last.write_text('{"foreign": true}\n', encoding="utf-8")
+        foreign_last.chmod(0o600)
+        last = service.last_path(self.paths)
+        last.symlink_to(foreign_last)
+        foreign_stats = self.base / "foreign-stats.jsonl"
+        foreign_stats.write_text("keep\n", encoding="utf-8")
+        foreign_stats.chmod(0o600)
+        stats = service.stats_path(self.paths)
+        stats.symlink_to(foreign_stats)
+        with environ(self.env):
+            result = self.apply()
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result.get("stats_error"), "cannot write stats")
+        self.assertEqual(foreign_last.read_text(encoding="utf-8"),
+                         '{"foreign": true}\n')
+        self.assertEqual(foreign_last.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(last.is_symlink())
+        self.assertIsInstance(json.loads(last.read_text()), dict)
+        self.assertEqual(foreign_stats.read_text(encoding="utf-8"), "keep\n")
+        self.assertEqual(foreign_stats.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(stats.is_symlink())
+
     def test_preview_and_apply_use_unique_render_paths(self):
         import hashlib
         import threading
