@@ -1,0 +1,57 @@
+name: Stable Core update
+on:
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: lite-core-update
+
+jobs:
+  propose:
+    if: github.repository == 'Dusec82/coinpaper-lite' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: develop
+          persist-credentials: false
+      - name: Compare the latest stable release with the Lite pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/Dusec82/coinpaper-core/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="$RUNNER_TEMP/core"
+          git clone --quiet --no-checkout https://github.com/Dusec82/coinpaper-core.git "$repo"
+          python3 -B delivery.py "$repo"
+          current=$(jq -er .tag core.lock)
+          if [[ "$current" == "$tag" ]]; then
+            echo "Already verified $tag"
+            exit 0
+          fi
+          [[ "$(printf '%s\n' "$current" "$tag" | sort -V | tail -1)" == "$tag" ]]
+          sha=$(git -C "$repo" rev-parse --verify "refs/tags/$tag^{commit}")
+          branch="delivery/core-$tag"
+          gh auth setup-git
+          if [[ -z "$(git ls-remote --heads origin "refs/heads/$branch")" ]]; then
+            git switch -c "$branch"
+            python3 -B delivery.py "$repo" --update "$tag" "$sha"
+            sed -i "s/^CURRENT = .*/CURRENT = (\"$tag\", \"$sha\")/" tests/test_delivery.py
+            git add -- core.lock coinpaper_lite/core tests/test_delivery.py
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Update Coinpaper Core to $tag"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          existing=$(gh pr list --base develop --head "$branch" --state all --json number --jq length)
+          if [[ "$existing" == 0 ]]; then
+            gh pr create --base develop --head "$branch" --title "Update Coinpaper Core to $tag" \
+              --body "Core $tag ($sha). Review the runtime, tests and release notes before merging."
+            gh workflow run check.yml --ref "$branch"
+          fi

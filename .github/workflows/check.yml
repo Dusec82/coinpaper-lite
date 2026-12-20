@@ -1,0 +1,36 @@
+name: Lite CI
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lite-check-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      COINPAPER_CORE_REPO: ${{ runner.temp }}/core
+      QT_QPA_PLATFORM: offscreen
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the vendored runtime and build the ZIP
+        run: |
+          git clone --quiet --no-checkout https://github.com/Dusec82/coinpaper-core.git "$COINPAPER_CORE_REPO"
+          python3 -B build.py "$COINPAPER_CORE_REPO"
+          sha256sum dist/*.zip
+      - name: Run offline tests on the disposable runner
+        run: |
+          python3 -m pip install PySide6==6.12.1
+          python3 -B -m unittest discover -s tests -v
