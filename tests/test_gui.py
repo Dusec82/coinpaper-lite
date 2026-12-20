@@ -210,6 +210,80 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("rollback failed", str(raised.exception))
         self.assertIn("config: denied", str(raised.exception))
 
+    def test_save_settings_aborts_when_timer_state_is_unknown(self):
+        original = make_config(scene="Landscape", city="Moscow",
+                               interval_minutes=5)
+        save(self.paths, original)
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        service_file, timer_file = write_units(
+            self.paths, original, launcher, self.env)
+        baseline = {
+            path: path.read_bytes()
+            for path in (self.paths.config_file, service_file, timer_file)
+        }
+        for query in ("is-enabled", "is-active"):
+            calls = []
+
+            def fake_systemctl(args, env, query=query):
+                calls.append(list(args))
+                if args[0] == query:
+                    return False, "timed out"
+                return True, None
+
+            updated = make_config(
+                scene="Zen", city="Moscow", interval_minutes=7,
+                desktop="cinnamon", language="ru")
+            with patch.object(settings, "_systemctl", side_effect=fake_systemctl), \
+                    patch.object(settings, "_run_apply") as run_apply:
+                with self.assertRaises(settings.SettingsError) as raised:
+                    settings.save_settings(
+                        self.env, updated, launcher=launcher,
+                        systemctl=True, apply=True)
+            self.assertIn("cannot determine current state", str(raised.exception))
+            run_apply.assert_not_called()
+            self.assertFalse(any(call[0] in ("daemon-reload", "enable", "restart")
+                                 for call in calls))
+            for path, content in baseline.items():
+                self.assertEqual(path.read_bytes(), content)
+
+    def test_systemd_failure_with_restore_error_does_not_claim_success(self):
+        original = make_config(scene="Landscape", city="Moscow",
+                               interval_minutes=5)
+        save(self.paths, original)
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        service_file, timer_file = write_units(
+            self.paths, original, launcher, self.env)
+        baseline = {
+            path: path.read_bytes()
+            for path in (self.paths.config_file, service_file, timer_file)
+        }
+
+        def fake_systemctl(args, env):
+            if args[0] in ("is-enabled", "is-active"):
+                return True, None
+            if args == ["restart", "coinpaper-lite.timer"]:
+                return False, "restart failed"
+            return True, None
+
+        updated = make_config(scene="Zen", city="Moscow")
+        with patch.object(settings, "_systemctl", side_effect=fake_systemctl), \
+                patch.object(settings, "_restore_files",
+                             return_value=["config: permission denied"]), \
+                patch.object(settings, "_run_apply") as run_apply:
+            with self.assertRaises(settings.SettingsError) as raised:
+                settings.save_settings(
+                    self.env, updated, launcher=launcher,
+                    systemctl=True, apply=True)
+        message = str(raised.exception)
+        self.assertIn("failed to restore configuration and units", message)
+        self.assertIn("config: permission denied", message)
+        self.assertNotIn("configuration and units restored", message)
+        run_apply.assert_not_called()
+
     def test_settings_command_is_registered(self):
         parser = build_parser()
         args = parser.parse_args(["settings"])

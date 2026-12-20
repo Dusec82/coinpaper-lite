@@ -127,15 +127,13 @@ def _restore_path(path, state):
     path = Path(path)
     kind, data = state
     try:
+        if path.is_dir() and not path.is_symlink():
+            return f"{path}: cannot restore {kind} over directory"
         if kind == "symlink":
             if path.is_symlink() or path.is_file():
                 path.unlink()
-            elif path.exists():
-                return
             path.symlink_to(data)
         elif kind == "file":
-            if path.is_dir():
-                return
             payload, mode = data
             atomic_write(path, payload, mode=mode)
         elif path.is_symlink() or path.is_file():
@@ -228,21 +226,6 @@ def _write_marker(venv_path):
         {"managed_by": "coinpaper-lite", "pyside6": PYSIDE_VERSION}, sort_keys=True) + "\n")
 
 
-def _cleanup_partial_venv(venv_path, existed_before):
-    """Remove only a venv created by this installation, never pre-existing data."""
-    if existed_before:
-        return []
-    venv_path = Path(venv_path)
-    errors = []
-    try:
-        if venv_path.is_symlink() or not venv_path.is_dir():
-            return errors
-        shutil.rmtree(venv_path)
-    except OSError as error:
-        errors.append(f"{venv_path}: {error}")
-    return errors
-
-
 def setup_venv(env, venv_path, output=print):
     """Create or reuse a virtualenv and ensure the pinned PySide6 is available."""
     venv_path = _absolute_path(venv_path)
@@ -251,57 +234,44 @@ def setup_venv(env, venv_path, output=print):
     if venv_path.exists() and not venv_path.is_dir():
         raise InstallError("virtualenv path is not a directory: " + str(venv_path))
     managed = _marker_data(venv_path) is not None
-    created_here = False
-    venv_existed_before = venv_path.exists()
     python = venv_path / "bin/python3"
     if not python.exists():
-        if venv_path.exists() and any(venv_path.iterdir()):
+        if venv_path.exists() and not managed and any(venv_path.iterdir()):
             raise InstallError("path exists and is not a virtual environment: " + str(venv_path))
         venv_path.parent.mkdir(parents=True, exist_ok=True)
         output("Creating user virtualenv " + str(venv_path))
-        staging = None
         try:
-            staging = Path(tempfile.mkdtemp(
-                prefix="." + venv_path.name + ".", dir=venv_path.parent))
-            try:
-                created = subprocess.run(
-                    [sys.executable, "-m", "venv", str(staging)],
-                    env=env, capture_output=True, text=True, timeout=180)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                raise InstallError("cannot create virtualenv: " + str(error)) from None
-            if created.returncode != 0:
-                detail = (created.stderr or created.stdout).strip()
-                raise InstallError(
-                    "cannot create virtualenv; install python3-venv first "
-                    "(for example: sudo apt install python3-venv)" +
-                    (": " + detail.splitlines()[-1] if detail else ""))
-            _write_marker(staging)
-            if venv_path.is_symlink() or (
-                    venv_path.exists() and not venv_path.is_dir()):
+            if not venv_path.exists():
+                venv_path.mkdir(mode=0o755)
+            if venv_path.is_symlink() or not venv_path.is_dir():
                 raise InstallError("virtualenv path is not a directory: " + str(venv_path))
-            if venv_path.exists() and any(venv_path.iterdir()):
-                raise InstallError(
-                    "path exists and is not a virtual environment: " + str(venv_path))
-            try:
-                staging.rename(venv_path)
-            except OSError as error:
-                raise InstallError(
-                    f"cannot install virtualenv at {venv_path}: {error}") from None
-            staging = None
-            managed = True
-            created_here = True
-        except BaseException as error:
-            cleanup_errors = []
-            if staging is not None:
-                try:
-                    shutil.rmtree(staging)
-                except OSError as cleanup_error:
-                    cleanup_errors.append(f"{staging}: {cleanup_error}")
-            if cleanup_errors:
-                raise InstallError(
-                    f"{error}; cannot clean virtualenv staging: "
-                    + "; ".join(cleanup_errors)) from error
-            raise
+            _write_marker(venv_path)
+        except OSError as error:
+            raise InstallError(
+                f"cannot prepare virtualenv directory {venv_path}: {error}; "
+                f"partial virtualenv kept at {venv_path}") from None
+        managed = True
+        try:
+            created = subprocess.run(
+                [sys.executable, "-m", "venv", str(venv_path)],
+                env=env, capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise InstallError(
+                f"cannot create virtualenv: {error}; partial virtualenv kept at "
+                f"{venv_path}") from None
+        if created.returncode != 0:
+            detail = (created.stderr or created.stdout).strip()
+            raise InstallError(
+                "cannot create virtualenv; install python3-venv first "
+                "(for example: sudo apt install python3-venv)" +
+                (": " + detail.splitlines()[-1] if detail else "") +
+                f"; partial virtualenv kept at {venv_path}")
+        if not python.exists():
+            python = venv_path / "bin/python"
+        if not python.exists():
+            raise InstallError(
+                f"virtualenv has no Python executable: {venv_path}; "
+                f"partial virtualenv kept at {venv_path}")
     try:
         if not python.exists():
             python = venv_path / "bin/python"
@@ -345,14 +315,10 @@ def setup_venv(env, venv_path, output=print):
                 "PySide6 " + PYSIDE_VERSION + " is still unavailable after installation")
         return python, managed
     except BaseException as error:
-        cleanup_errors = []
-        if created_here:
-            cleanup_errors = _cleanup_partial_venv(venv_path, venv_existed_before)
-        if cleanup_errors:
-            raise InstallError(
-                f"{error}; cannot clean virtualenv: "
-                + "; ".join(cleanup_errors)) from error
-        raise
+        if isinstance(error, InstallError) and "partial virtualenv kept at" in str(error):
+            raise
+        raise InstallError(
+            f"{error}; partial virtualenv kept at {venv_path}") from error
 
 
 def select_python(env, *, setup_venv_requested=False, venv_dir=None, python=None, output=print):
@@ -600,15 +566,13 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
     except BaseException as error:
-        cleanup_errors = []
+        preserved_note = ""
         if (newly_created_venv is not None
                 and _marker_data(newly_created_venv) is not None):
-            cleanup_errors = _cleanup_partial_venv(
-                newly_created_venv, newly_created_venv_existed)
-        if cleanup_errors:
+            preserved_note = f"partial virtualenv kept at {newly_created_venv}"
+        if preserved_note:
             raise OSError(
-                f"install failed: {error}; cleanup failed: "
-                + "; ".join(cleanup_errors)) from error
+                f"install failed: {error}; {preserved_note}") from error
         raise
     try:
         _copy_package(staging, python_path, target_dir)
@@ -638,14 +602,20 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
             shutil.rmtree(staging)
         except OSError as cleanup_error:
             rollback_errors.append(f"{staging}: {cleanup_error}")
+        preserved_note = ""
         if (newly_created_venv is not None
                 and _marker_data(newly_created_venv) is not None):
-            rollback_errors.extend(_cleanup_partial_venv(
-                newly_created_venv, newly_created_venv_existed))
+            preserved_note = f"partial virtualenv kept at {newly_created_venv}"
         if rollback_errors:
+            message = (f"install failed: {error}; rollback failed: "
+                       + "; ".join(rollback_errors))
+            if preserved_note:
+                message += "; " + preserved_note
             raise OSError(
-                f"install failed: {error}; rollback failed: "
-                + "; ".join(rollback_errors)) from error
+                message) from error
+        if preserved_note:
+            raise OSError(
+                f"install failed: {error}; {preserved_note}") from error
         raise
     on_path = str(bindir) in env.get("PATH", "").split(os.pathsep)
     command = "coinpaper-lite" if on_path else str(link)

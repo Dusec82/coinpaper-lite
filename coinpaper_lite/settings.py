@@ -80,6 +80,21 @@ def _systemctl(args, env):
     return True, None
 
 
+TIMER_DISABLED_STATES = {"disabled", "masked", "masked-runtime", "indirect"}
+TIMER_INACTIVE_STATES = {"inactive", "failed"}
+
+
+def _systemctl_state(args, env, known_false_states):
+    ok, detail = _systemctl(args, env)
+    if ok:
+        return True
+    lines = [line.strip().lower() for line in str(detail or "").splitlines()
+             if line.strip()]
+    if lines and lines[0] in known_false_states:
+        return False
+    return None
+
+
 def _run_apply(launcher, env, timeout):
     try:
         result = subprocess.run(
@@ -139,6 +154,21 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
     chosen = Path(launcher).expanduser() if launcher else launcher_path(env)
     if not chosen.is_absolute():
         chosen = chosen.resolve()
+    timer_was_enabled = None
+    timer_was_active = None
+    if systemctl:
+        timer_was_enabled = _systemctl_state(
+            ["is-enabled", "coinpaper-lite.timer"], env, TIMER_DISABLED_STATES)
+        if timer_was_enabled is None:
+            raise SettingsError(
+                "cannot determine current state of coinpaper-lite.timer "
+                "(systemctl is-enabled failed or timed out); no changes made")
+        timer_was_active = _systemctl_state(
+            ["is-active", "coinpaper-lite.timer"], env, TIMER_INACTIVE_STATES)
+        if timer_was_active is None:
+            raise SettingsError(
+                "cannot determine current state of coinpaper-lite.timer "
+                "(systemctl is-active failed or timed out); no changes made")
     snapshot = _snapshot_files(paths)
     try:
         save(paths, config)
@@ -159,8 +189,6 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
         "apply": None,
     }
     if systemctl:
-        timer_was_enabled, _ = _systemctl(["is-enabled", "coinpaper-lite.timer"], env)
-        timer_was_active, _ = _systemctl(["is-active", "coinpaper-lite.timer"], env)
         steps = (
             ("reloaded", ["daemon-reload"]),
             ("enabled", ["enable", "coinpaper-lite.timer"]),
@@ -183,28 +211,36 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
                 failure = error
                 break
         if failure is not None:
-            rollback_errors = _restore_files(snapshot)
+            file_rollback_errors = _restore_files(snapshot)
+            systemd_rollback_errors = []
             if result["systemd"]["reloaded"]:
                 if not timer_was_enabled and enable_attempted:
                     ok, error = _systemctl(["disable", "coinpaper-lite.timer"], env)
                     if not ok:
-                        rollback_errors.append("disable: " + str(error))
+                        systemd_rollback_errors.append("disable: " + str(error))
                 if not timer_was_active and restart_attempted:
                     ok, error = _systemctl(["stop", "coinpaper-lite.timer"], env)
                     if not ok:
-                        rollback_errors.append("stop: " + str(error))
+                        systemd_rollback_errors.append("stop: " + str(error))
                 ok, error = _systemctl(["daemon-reload"], env)
                 if not ok:
-                    rollback_errors.append("daemon-reload: " + str(error))
+                    systemd_rollback_errors.append("daemon-reload: " + str(error))
                 if timer_was_active:
                     ok, error = _systemctl(["start", "coinpaper-lite.timer"], env)
                     if not ok:
-                        rollback_errors.append("start: " + str(error))
+                        systemd_rollback_errors.append("start: " + str(error))
+            if file_rollback_errors:
+                restore_status = (
+                    "failed to restore configuration and units: "
+                    + "; ".join(file_rollback_errors))
+            else:
+                restore_status = "configuration and units restored"
             message = (
                 f"systemd timer update failed at {failed_step}: {failure}; "
-                "configuration and units restored")
-            if rollback_errors:
-                message += " (rollback warning: " + "; ".join(rollback_errors) + ")"
+                + restore_status)
+            if systemd_rollback_errors:
+                message += (" (systemd rollback warning: "
+                            + "; ".join(systemd_rollback_errors) + ")")
             raise SettingsError(message)
     if apply:
         result["apply"] = _run_apply(chosen, env, timeout)

@@ -716,24 +716,28 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(os.readlink(link), link_target)
         self.assertEqual(package_marker.read_bytes(), package_marker_bytes)
 
-    def test_failed_install_removes_newly_created_managed_venv(self):
+    def test_failed_install_preserves_newly_created_managed_venv(self):
         venv = self.base / "new-venv"
 
         def fake_select(env, **kwargs):
             (venv / "bin").mkdir(parents=True)
             (venv / "bin/python3").write_text("#!/bin/sh\n")
             installer._write_marker(venv)
+            (venv / "foreign.txt").write_text("keep")
             return str(venv / "bin/python3"), str(venv), True
 
         with patch.object(installer, "select_python", side_effect=fake_select), \
                 patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
-            with self.assertRaises(OSError):
+            with self.assertRaises(OSError) as raised:
                 installer.install(self.env, venv_dir=str(venv),
                                   output=lambda message: None)
-        self.assertFalse(venv.exists())
+        self.assertTrue(venv.is_dir())
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        self.assertIn("partial virtualenv kept at", str(raised.exception))
+        self.assertIn(str(venv), str(raised.exception))
         self.assertFalse(self.paths.config_file.exists())
 
-    def test_failed_venv_creation_cleans_partial_directory_and_allows_retry(self):
+    def test_failed_venv_creation_preserves_partial_directory_and_allows_retry(self):
         venv = self.base / "partial-venv"
         attempts = {"count": 0}
         real_run = subprocess.run
@@ -748,7 +752,7 @@ class InstallTest(unittest.TestCase):
                     (target / "bin/python").write_text("partial")
                     (target / "leftover").write_text("leftover")
                     return subprocess.CompletedProcess(args, 1, stderr="ensurepip failed")
-                (target / "bin").mkdir(parents=True)
+                (target / "bin").mkdir(parents=True, exist_ok=True)
                 python = target / "bin/python3"
                 python.write_text("#!/bin/sh\n")
                 python.chmod(0o755)
@@ -756,9 +760,13 @@ class InstallTest(unittest.TestCase):
             return real_run(command, env=env, **kwargs)
 
         with patch.object(installer.subprocess, "run", side_effect=fake_run):
-            with self.assertRaises(installer.InstallError):
+            with self.assertRaises(installer.InstallError) as raised:
                 installer.setup_venv(self.env, venv, output=lambda message: None)
-            self.assertFalse(venv.exists())
+            self.assertTrue(venv.is_dir())
+            self.assertTrue((venv / installer.VENV_MARKER).is_file())
+            self.assertTrue((venv / "leftover").is_file())
+            self.assertIn("partial virtualenv kept at", str(raised.exception))
+            self.assertIn(str(venv), str(raised.exception))
             with patch.object(
                     installer, "probe_python",
                     return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
@@ -787,7 +795,37 @@ class InstallTest(unittest.TestCase):
             with self.assertRaises(installer.InstallError):
                 installer.setup_venv(self.env, venv, output=lambda message: None)
         self.assertEqual((venv / "foreign.txt").read_text(), "keep")
-        self.assertEqual(list(self.base.glob("." + venv.name + ".*")), [])
+        self.assertTrue((venv / "bin/python").is_file())
+
+    def test_pip_timeout_preserves_foreign_file_in_new_venv(self):
+        venv = self.base / "pip-timeout-venv"
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            if "-m" in args and "pip" in args:
+                if "install" in args:
+                    (venv / "foreign.txt").write_text("keep")
+                    raise subprocess.TimeoutExpired(args, 1800)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run), \
+                patch.object(
+                    installer, "probe_python",
+                    return_value=(False, None, None, "missing")):
+            with self.assertRaises(installer.InstallError) as raised:
+                installer.setup_venv(self.env, venv, output=lambda message: None)
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        self.assertTrue((venv / installer.VENV_MARKER).is_file())
+        self.assertIn("partial virtualenv kept at", str(raised.exception))
+        self.assertIn(str(venv), str(raised.exception))
 
     def test_venv_creation_commits_into_preexisting_empty_directory(self):
         venv = self.base / "empty-venv"
@@ -813,6 +851,34 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(python, venv / "bin/python3")
         self.assertTrue(managed)
         self.assertTrue((venv / installer.VENV_MARKER).is_file())
+
+    def test_created_venv_scripts_use_final_absolute_path(self):
+        venv = self.base / "real-venv"
+        with patch.object(
+                installer, "probe_python",
+                return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
+            python, managed = installer.setup_venv(
+                self.env, venv, output=lambda message: None)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        pip_script = venv / "bin/pip"
+        if pip_script.is_file():
+            first_line = pip_script.read_text().splitlines()[0]
+            self.assertIn("#!" + str(venv / "bin/python"), first_line)
+            result = subprocess.run(
+                [str(pip_script), "--version"], env=self.env,
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_restore_path_reports_directory_conflict(self):
+        target = self.base / "restore-conflict"
+        target.mkdir()
+        (target / "keep.txt").write_text("keep")
+        problem = installer._restore_path(target, ("file", (b"data", 0o644)))
+        self.assertIsInstance(problem, str)
+        self.assertIn("directory", problem)
+        self.assertTrue(target.is_dir())
+        self.assertEqual((target / "keep.txt").read_text(), "keep")
 
     def test_rollback_failure_is_reported(self):
         with patch.object(installer, "_restore_path", return_value="rollback boom"), \
