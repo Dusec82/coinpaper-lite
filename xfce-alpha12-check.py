@@ -337,6 +337,48 @@ def extract_archive(archive, destination):
         bundle.extractall(destination)
 
 
+def managed_venv_marker(paths):
+    marker = paths.venv / ".coinpaper-lite-venv"
+    if marker.is_symlink() or not marker.is_file():
+        return None
+    try:
+        data = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if isinstance(data, dict) and data.get("managed_by") == "coinpaper-lite":
+        return data
+    return None
+
+
+def check_existing_venv(log, paths):
+    venv = paths.venv
+    if venv.is_symlink():
+        raise CheckError(
+            f"путь виртуального окружения {venv} является символической ссылкой; "
+            "уберите её и повторите запуск")
+    if not venv.exists():
+        return
+    if not venv.is_dir():
+        raise CheckError(
+            f"путь {venv} занят и не является каталогом виртуального окружения")
+    if managed_venv_marker(paths) is not None:
+        log.info(
+            f"найдено существующее управляемое виртуальное окружение {venv}; "
+            "оно будет переиспользовано")
+        return
+    try:
+        empty = not any(venv.iterdir())
+    except OSError as error:
+        raise CheckError(
+            f"не удалось проверить существующее окружение {venv}: {error}") from None
+    if empty:
+        return
+    raise CheckError(
+        f"существующее виртуальное окружение {venv} не помечено как созданное "
+        "Coinpaper Lite. Сценарий не изменяет и не удаляет чужие окружения: "
+        "переместите или удалите его вручную и повторите запуск")
+
+
 def check_environment(log, paths):
     if not is_xfce(os.environ):
         raise CheckError(
@@ -364,6 +406,7 @@ def check_environment(log, paths):
         raise CheckError(
             f"найдена старая резервная копия {paths.backup}; "
             "восстановите обои и удалите приложение перед проверкой")
+    check_existing_venv(log, paths)
     log.ok("окружение XFCE, x86-64-v2, xrandr и пользовательский systemd готовы")
     log.info("активные мониторы: " + ", ".join(monitors))
 

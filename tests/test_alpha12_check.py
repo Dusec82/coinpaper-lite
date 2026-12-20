@@ -133,6 +133,37 @@ class Alpha12CheckTest(unittest.TestCase):
             self.assertIn("не удалось восстановить исходный config.json",
                           log.failures[0])
 
+    def test_existing_venv_precondition(self):
+        class FakeLog:
+            def __init__(self):
+                self.infos = []
+
+            def info(self, message):
+                self.infos.append(message)
+
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            paths = types.SimpleNamespace(venv=base / "coinpaper-lite-venv")
+            log = FakeLog()
+            self.script.check_existing_venv(log, paths)
+            paths.venv.mkdir()
+            self.script.check_existing_venv(log, paths)
+            (paths.venv / "bin").mkdir()
+            with self.assertRaises(self.script.CheckError) as raised:
+                self.script.check_existing_venv(log, paths)
+            self.assertIn("не помечено как созданное Coinpaper Lite",
+                          str(raised.exception))
+            marker = paths.venv / ".coinpaper-lite-venv"
+            marker.write_text(
+                '{"managed_by": "coinpaper-lite"}\n', encoding="utf-8")
+            log = FakeLog()
+            self.script.check_existing_venv(log, paths)
+            self.assertTrue(log.infos)
+            marker.unlink()
+            marker.symlink_to(base / "foreign-marker")
+            with self.assertRaises(self.script.CheckError):
+                self.script.check_existing_venv(log, paths)
+
 
 if __name__ == "__main__":
     unittest.main()
