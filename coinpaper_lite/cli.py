@@ -160,6 +160,7 @@ def command_uninstall(args):
     from .installer import InstallError, uninstall
     try:
         return uninstall(os.environ, keep_venv=args.keep_venv, purge=args.purge,
+                         remove_venv=args.remove_venv,
                          no_systemctl=args.no_systemctl)
     except (InstallError, ConfigError, AdapterError, OSError) as error:
         print("coinpaper-lite: error: " + str(error), file=sys.stderr)
@@ -227,9 +228,12 @@ def build_parser():
     uninstall_cmd = sub.add_parser(
         "uninstall", help="restore the wallpaper and remove the installed application")
     uninstall_cmd.add_argument("--keep-venv", action="store_true",
-                               help="keep the installer-managed virtualenv")
+                               help="keep the installer-managed virtualenv (default)")
+    uninstall_cmd.add_argument("--remove-venv", action="store_true",
+                               help="ask for confirmation and remove the installer-managed virtualenv")
     uninstall_cmd.add_argument("--purge", action="store_true",
-                               help="also remove config, measurements and quote cache")
+                               help="also remove config, measurements and quote cache "
+                                    "(does not remove the virtualenv)")
     uninstall_cmd.add_argument("--no-systemctl", action="store_true",
                                help="skip systemctl calls")
     uninstall_cmd.set_defaults(handler=command_uninstall)

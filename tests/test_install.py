@@ -27,15 +27,39 @@ class InstallTest(unittest.TestCase):
         self.bin_dir = Path(self.env["HOME"]) / ".local/bin"
         self.units = Path(self.env["XDG_CONFIG_HOME"]) / "systemd/user"
 
-    def run_install(self, *args, env=None):
+    def run_install(self, *args, env=None, input_text=None):
         return subprocess.run(
             [sys.executable, "-B", str(ROOT / "install.py"), *args],
-            env=env or self.env, capture_output=True, text=True, timeout=60)
+            env=env or self.env, capture_output=True, text=True, timeout=60,
+            input=input_text)
 
     def run_installed(self, *args, env=None):
         return subprocess.run(
             [str(self.bin_dir / "coinpaper-lite"), *args],
             env=env or self.env, capture_output=True, text=True, timeout=60)
+
+    def make_managed_venv(self, path, *, marker_state="complete",
+                          tainted=False, old_marker=False):
+        (path / "bin").mkdir(parents=True, exist_ok=True)
+        python = path / "bin/python3"
+        python.write_text("#!/bin/sh\n")
+        python.chmod(0o755)
+        (path / "lib").mkdir(exist_ok=True)
+        (path / "lib/payload.bin").write_bytes(b"x" * 2048)
+        if old_marker:
+            marker = {
+                "managed_by": "coinpaper-lite",
+                "pyside6": installer.PYSIDE_VERSION,
+            }
+        else:
+            marker = {
+                "managed_by": "coinpaper-lite",
+                "pyside6": installer.PYSIDE_VERSION,
+                "state": marker_state,
+                "tainted": tainted,
+            }
+        (path / installer.VENV_MARKER).write_text(
+            json.dumps(marker, sort_keys=True) + "\n")
 
     def gget(self, key):
         return subprocess.run(
@@ -281,7 +305,6 @@ class InstallTest(unittest.TestCase):
                         "pyside6": installer.PYSIDE_VERSION,
                         "state": "complete",
                         "tainted": False,
-                        "manifest": installer._venv_manifest(venv),
                     }) + "\n")
             installed = self.run_install("--venv-dir", str(venv), env=env)
             self.assertEqual(installed.returncode, 0, installed.stderr)
@@ -302,11 +325,9 @@ class InstallTest(unittest.TestCase):
             self.assertFalse(paths.config_dir.exists())
             self.assertFalse(paths.state_dir.exists())
             self.assertFalse(paths.cache_dir.exists())
-            if managed:
-                self.assertFalse(venv.exists())
-                self.assertIn("Removed installer-managed virtualenv", removed.stdout)
-            else:
-                self.assertTrue(venv.exists())
+            self.assertTrue(venv.exists())
+            self.assertIn("Kept virtualenv", removed.stdout)
+            self.assertIn(str(venv), removed.stdout)
 
     def test_keep_venv_option(self):
         venv = self.base / "venv"
@@ -320,6 +341,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertTrue(venv.exists())
         self.assertIn("Kept virtualenv", removed.stdout)
+        self.assertIn(str(venv), removed.stdout)
 
     def test_venv_creation_failure_message(self):
         class Failed:
@@ -629,7 +651,6 @@ class InstallTest(unittest.TestCase):
                 "pyside6": installer.PYSIDE_VERSION,
                 "state": "complete",
                 "tainted": False,
-                "manifest": installer._venv_manifest(venv),
             }) + "\n")
         relative = os.path.relpath(str(venv), Path.cwd())
         result = self.run_install("--venv-dir", relative)
@@ -643,10 +664,25 @@ class InstallTest(unittest.TestCase):
             env=self.env, cwd=str(self.base), capture_output=True, text=True,
             timeout=60)
         self.assertEqual(version.returncode, 0, version.stderr)
-        removed = subprocess.run(
+        preserved = subprocess.run(
             [sys.executable, "-B", str(ROOT / "install.py"),
              "--uninstall", "--no-systemctl"],
             env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(preserved.returncode, 0, preserved.stderr)
+        self.assertTrue(venv.exists())
+        self.assertIn("Kept virtualenv", preserved.stdout)
+        self.assertIn(str(venv), preserved.stdout)
+        reinstalled = self.run_install("--venv-dir", relative)
+        self.assertEqual(reinstalled.returncode, 0, reinstalled.stderr)
+        self.assertNotIn("Creating user virtualenv", reinstalled.stdout)
+        metadata = json.loads((self.data_dir / "install.json").read_text())
+        self.assertEqual(metadata["venv"], str(venv))
+        removed = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "install.py"),
+             "--uninstall", "--no-systemctl", "--remove-venv"],
+            env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            input="y\n",
             timeout=60)
         self.assertEqual(removed.returncode, 0, removed.stderr)
         self.assertIn("Removed installer-managed virtualenv", removed.stdout)
@@ -671,7 +707,7 @@ class InstallTest(unittest.TestCase):
             env=self.env, cwd=str(self.base), capture_output=True, text=True,
             timeout=60)
         self.assertEqual(removed.returncode, 0, removed.stderr)
-        self.assertIn("relative path in installation metadata", removed.stdout)
+        self.assertIn("path is not absolute", removed.stdout)
         self.assertTrue(relative_dir.is_dir())
         self.assertTrue(marker.is_file())
 
@@ -879,7 +915,7 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(any("Kept virtualenv" in line and str(venv) in line
                             for line in output))
 
-    def test_uninstall_keeps_clean_venv_if_contents_changed(self):
+    def test_uninstall_keeps_clean_venv_with_foreign_file(self):
         venv = self.base / "changed-venv"
         real_run = subprocess.run
 
@@ -907,7 +943,136 @@ class InstallTest(unittest.TestCase):
             {"venv": str(venv), "managed_venv": True}, output.append)
         self.assertTrue(venv.is_dir())
         self.assertEqual((venv / "foreign.txt").read_text(), "keep")
-        self.assertTrue(any("contents changed" in line for line in output))
+        self.assertTrue(any("Kept virtualenv" in line and str(venv) in line
+                            for line in output))
+
+    def test_default_purge_and_keep_uninstall_preserve_managed_venv(self):
+        for extra, label in (([], "default"), (["--purge"], "purge"),
+                             (["--keep-venv"], "keep")):
+            base = self.base / ("uninstall-" + label)
+            base.mkdir()
+            env = base_env(base)
+            paths = paths_for(env)
+            venv = base / "venv"
+            self.make_managed_venv(venv)
+            with patch.object(
+                    installer, "select_python",
+                    return_value=(str(venv / "bin/python3"), str(venv), True)):
+                self.assertEqual(installer.install(
+                    env, venv_dir=str(venv), output=lambda message: None), 0)
+            output = []
+            removed = installer.uninstall(
+                env, keep_venv="--keep-venv" in extra,
+                purge="--purge" in extra, no_systemctl=True,
+                output=output.append)
+            self.assertEqual(removed, 0)
+            self.assertTrue(venv.is_dir())
+            self.assertTrue((venv / "lib/payload.bin").is_file())
+            self.assertTrue(any(
+                line.startswith("Kept virtualenv")
+                and str(venv) in line
+                and ("KiB" in line or "MiB" in line or " B" in line)
+                for line in output))
+            if "--purge" in extra:
+                self.assertFalse(paths.config_dir.exists())
+                self.assertFalse(paths.state_dir.exists())
+                self.assertFalse(paths.cache_dir.exists())
+
+    def test_remove_venv_requires_confirmation_and_declining_keeps(self):
+        venv = self.base / "explicit-venv"
+        self.make_managed_venv(venv, old_marker=True)
+        with patch.object(
+                installer, "select_python",
+                return_value=(str(venv / "bin/python3"), str(venv), True)):
+            self.assertEqual(installer.install(
+                self.env, venv_dir=str(venv),
+                output=lambda message: None), 0)
+        output = []
+        with patch("builtins.input", return_value="n") as ask:
+            removed = installer.uninstall(
+                self.env, remove_venv=True, no_systemctl=True,
+                output=output.append)
+        self.assertEqual(removed, 0)
+        ask.assert_called_once()
+        self.assertTrue(venv.is_dir())
+        self.assertTrue(any("Warning: --remove-venv" in line for line in output))
+        self.assertTrue(any("Kept virtualenv" in line and "removal not confirmed" in line
+                            for line in output))
+        with patch.object(
+                installer, "select_python",
+                return_value=(str(venv / "bin/python3"), str(venv), True)):
+            self.assertEqual(installer.install(
+                self.env, venv_dir=str(venv),
+                output=lambda message: None), 0)
+        output = []
+        with patch("builtins.input", return_value="y"):
+            removed = installer.uninstall(
+                self.env, remove_venv=True, no_systemctl=True,
+                output=output.append)
+        self.assertEqual(removed, 0)
+        self.assertFalse(venv.exists())
+        self.assertTrue(any("Removed installer-managed virtualenv" in line
+                            and str(venv) in line for line in output))
+
+    def test_remove_venv_protects_foreign_and_unsafe_paths(self):
+        foreign = self.base / "foreign-venv"
+        foreign.mkdir()
+        (foreign / "keep.txt").write_text("keep")
+        output = []
+        with patch("builtins.input") as ask:
+            installer._remove_managed_venv(
+                {"venv": str(foreign), "managed_venv": True},
+                output.append, remove_venv=True, env=self.env)
+        self.assertTrue((foreign / "keep.txt").is_file())
+        ask.assert_not_called()
+        self.assertTrue(any("not marked as installer-managed" in line
+                            for line in output))
+
+        real = self.base / "real-parent" / "managed-venv"
+        self.make_managed_venv(real)
+        link_parent = self.base / "link-parent"
+        link_parent.symlink_to(real.parent, target_is_directory=True)
+        link_path = link_parent / "managed-venv"
+        output = []
+        with patch("builtins.input") as ask:
+            installer._remove_managed_venv(
+                {"venv": str(link_path), "managed_venv": True},
+                output.append, remove_venv=True, env=self.env)
+        self.assertTrue(real.is_dir())
+        ask.assert_not_called()
+        self.assertTrue(any("symlink in virtualenv path" in line
+                            for line in output))
+
+        home = Path(self.env["HOME"])
+        home.mkdir(parents=True, exist_ok=True)
+        (home / installer.VENV_MARKER).write_text(json.dumps({
+            "managed_by": "coinpaper-lite", "pyside6": installer.PYSIDE_VERSION,
+            "state": "complete", "tainted": False}) + "\n")
+        (home / "keep.txt").write_text("keep")
+        output = []
+        with patch("builtins.input") as ask:
+            installer._remove_managed_venv(
+                {"venv": str(home), "managed_venv": True},
+                output.append, remove_venv=True, env=self.env)
+        self.assertTrue(home.is_dir())
+        self.assertTrue((home / "keep.txt").is_file())
+        ask.assert_not_called()
+        self.assertTrue(any("home directory" in line for line in output))
+
+        for bad in ("relative-venv", "", None):
+            output = []
+            installer._remove_managed_venv(
+                {"venv": bad, "managed_venv": True},
+                output.append, remove_venv=True, env=self.env)
+            self.assertTrue(output)
+
+    def test_conflicting_venv_flags_are_rejected(self):
+        with self.assertRaises(installer.InstallError) as raised:
+            installer.uninstall(
+                self.env, keep_venv=True, remove_venv=True,
+                no_systemctl=True, output=lambda message: None)
+        self.assertIn("--keep-venv", str(raised.exception))
+        self.assertIn("--remove-venv", str(raised.exception))
 
     def test_venv_creation_commits_into_preexisting_empty_directory(self):
         venv = self.base / "empty-venv"

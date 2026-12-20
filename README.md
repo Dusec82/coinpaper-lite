@@ -85,10 +85,13 @@ configuration, saved wallpaper backup and virtualenv are preserved.
 `./uninstall.sh` or `coinpaper-lite uninstall` restores the wallpaper saved
 before the first apply, disables and removes the user timer and units, removes
 the application, link and desktop launcher. The installer-managed virtualenv is
-removed only when its ownership is verified by the saved manifest; a partial or
-modified virtualenv is kept and its path is reported.
-`--keep-venv` preserves it; `--purge` also removes configuration, state and
-quote cache.
+kept by default: its path and disk usage are printed. `--keep-venv` is accepted
+for compatibility and also preserves it. `--purge` removes configuration, state
+and quote cache but does not remove the virtualenv. Only explicit `--remove-venv`
+removes it after a warning and user confirmation; it checks the installer marker,
+an absolute canonical path without symlinks, and protects home and system
+directories. On any doubt the virtualenv is kept with the reason. Combining
+`--keep-venv` and `--remove-venv` is an error.
 
 The scripts never call `sudo` and do not modify system packages, root files or
 system units. They write only below the user's home/XDG directories, the user
@@ -102,8 +105,8 @@ Main risks and safeguards: the first apply changes the desktop wallpaper, but
 the previous value is saved in `backup.json` and restored by `restore` or
 uninstall; if restoring fails, uninstall stops and keeps the application and
 backup. The installer refuses to overwrite an unrelated
-`~/.local/bin/coinpaper-lite` unless `--force` is used, and removes a
-virtualenv only when it contains the installer's marker. The timer runs as a
+`~/.local/bin/coinpaper-lite` unless `--force` is used, and does not remove the
+virtualenv unless `--remove-venv` is confirmed and all safety checks pass. The timer runs as a
 short user process every interval (about 0.2–1% of one core on average and
 around 170–180 MiB peak RSS during a cycle, Aurora heavier); it does not stay
 resident between runs. One image is applied to all monitors.
@@ -120,7 +123,7 @@ resident between runs. One image is applied to all monitors.
 | `stats [--json]` | Summarize cycle timings, CPU, peak RSS and estimated average CPU. |
 | `units [--launcher PATH]` | Write the systemd user service and timer from the configuration. |
 | `settings` | Open the PySide6 settings window; changes apply manually on save. |
-| `uninstall [--keep-venv] [--purge]` | Restore the wallpaper and remove the installed application. |
+| `uninstall [--keep-venv \| --remove-venv] [--purge]` | Restore the wallpaper and remove the installed application; keep the virtualenv by default (`--remove-venv` asks for confirmation, `--purge` does not remove it). |
 
 Cycle options can be changed in the settings window, through `init` or by
 editing `config.json`. There is no automatic rotation between scenes or
@@ -192,7 +195,13 @@ the graphical session variables, set `desktop` explicitly.
 `uninstall.sh`, `python3 install.py --uninstall` and
 `~/.local/bin/coinpaper-lite uninstall` all restore the previous wallpaper when
 a backup exists, disable the timer when systemctl is available, and remove the
-installed application, link, unit files and installer-managed virtualenv.
+installed application, link and unit files. The installer-managed virtualenv is
+kept by default and its path and size are reported; `--keep-venv` is accepted
+for compatibility. `--purge` also removes configuration, state and quote cache
+but never the virtualenv. `--remove-venv` removes it only after a warning and
+explicit confirmation, and only if it has the installer marker, a safe
+canonical absolute path without symlinks, and is not a home or system
+directory; otherwise it is kept with the reason.
 If `coinpaper-lite` is reported as `command not found`, the application is
 usually installed but `~/.local/bin` is not in `PATH`: use
 `~/.local/bin/coinpaper-lite uninstall` or `./uninstall.sh` from the extracted

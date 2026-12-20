@@ -1,10 +1,10 @@
 """User-level install, configuration, first apply and removal for Coinpaper Lite."""
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -221,7 +221,7 @@ def _is_owned_unit(path, *, timer=False):
     return "ExecStart=" in text
 
 
-def _write_marker(venv_path, *, state="creating", tainted=False, manifest=None):
+def _write_marker(venv_path, *, state="creating", tainted=False):
     marker = Path(venv_path) / VENV_MARKER
     data = {
         "managed_by": "coinpaper-lite",
@@ -229,42 +229,7 @@ def _write_marker(venv_path, *, state="creating", tainted=False, manifest=None):
         "state": state,
         "tainted": bool(tainted),
     }
-    if manifest is not None:
-        data["manifest"] = manifest
     marker.write_text(json.dumps(data, sort_keys=True) + "\n")
-
-
-def _venv_manifest(venv_path):
-    """Return a manifest of every entry below venv_path except its marker."""
-    venv_path = Path(venv_path)
-    manifest = {}
-    for root, directories, files in os.walk(venv_path, followlinks=False):
-        root_path = Path(root)
-        for name in list(directories) + files:
-            path = root_path / name
-            relative = path.relative_to(venv_path).as_posix()
-            if relative == VENV_MARKER:
-                continue
-            if path.is_symlink():
-                manifest[relative] = ["link", os.readlink(path)]
-            elif path.is_dir():
-                manifest[relative] = ["dir"]
-            elif path.is_file():
-                digest = hashlib.sha256()
-                with path.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                manifest[relative] = [
-                    "file", path.stat().st_size, digest.hexdigest()]
-            else:
-                manifest[relative] = ["other"]
-    return manifest
-
-
-def _venv_matches_manifest(venv_path, manifest):
-    if not isinstance(manifest, dict) or not manifest:
-        return False
-    return _venv_manifest(venv_path) == manifest
 
 
 def setup_venv(env, venv_path, output=print):
@@ -279,8 +244,7 @@ def setup_venv(env, venv_path, output=print):
     tainted = False
     if managed and (
             marker_data.get("state") != "complete"
-            or marker_data.get("tainted")
-            or not isinstance(marker_data.get("manifest"), dict)):
+            or marker_data.get("tainted")):
         tainted = True
     created_this_call = False
     python = venv_path / "bin/python3"
@@ -340,15 +304,7 @@ def setup_venv(env, venv_path, output=print):
             if managed and tainted:
                 _write_marker(venv_path, state="complete", tainted=True)
             elif managed and created_this_call:
-                try:
-                    manifest = _venv_manifest(venv_path)
-                except OSError:
-                    manifest = None
-                if manifest is not None:
-                    _write_marker(venv_path, state="complete", tainted=False,
-                                  manifest=manifest)
-                else:
-                    _write_marker(venv_path, state="complete", tainted=True)
+                _write_marker(venv_path, state="complete", tainted=False)
             return python, managed
         if not created_this_call:
             tainted = True
@@ -387,15 +343,7 @@ def setup_venv(env, venv_path, output=print):
                 "PySide6 " + PYSIDE_VERSION + " is still unavailable after installation")
         if managed:
             if created_this_call and not tainted:
-                try:
-                    manifest = _venv_manifest(venv_path)
-                except OSError:
-                    manifest = None
-                if manifest is not None:
-                    _write_marker(venv_path, state="complete", tainted=False,
-                                  manifest=manifest)
-                else:
-                    _write_marker(venv_path, state="complete", tainted=True)
+                _write_marker(venv_path, state="complete", tainted=False)
             else:
                 _write_marker(venv_path, state="complete", tainted=True)
         return python, managed
@@ -776,40 +724,151 @@ def units_only(env=None, output=print):
     return 0
 
 
-def _remove_managed_venv(metadata, output):
-    venv_value = metadata.get("venv")
-    if not venv_value or not metadata.get("managed_venv"):
-        return
-    venv_path = Path(venv_value).expanduser()
-    if not venv_path.is_absolute():
-        output(f"Kept virtualenv {venv_path} (relative path in installation metadata)")
-        return
-    marker = _marker_data(venv_path)
-    if marker is None:
-        output(f"Kept virtualenv {venv_path} (not marked as installer-managed)")
-        return
-    if venv_path.is_symlink() or not venv_path.is_dir():
-        output(f"Kept virtualenv {venv_path} (unexpected path type)")
-        return
-    if (marker.get("state") != "complete" or marker.get("tainted")
-            or not isinstance(marker.get("manifest"), dict)):
-        output(f"Kept virtualenv {venv_path} (ownership cannot be verified)")
-        return
+def _format_size(size):
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MiB"
+    if size >= 1024:
+        return f"{size / 1024:.1f} KiB"
+    return f"{size} B"
+
+
+def _safe_path_size(value):
+    if not isinstance(value, str) or not value:
+        return None
+    path = Path(value)
+    if not path.is_absolute():
+        return None
     try:
-        matches = _venv_matches_manifest(venv_path, marker["manifest"])
+        root_stat = os.lstat(path)
+    except OSError:
+        return None
+    if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
+        return None
+    total = root_stat.st_size
+    for root, directories, files in os.walk(path, followlinks=False):
+        root_path = Path(root)
+        for name in list(directories) + files:
+            try:
+                child_stat = os.lstat(root_path / name)
+            except OSError:
+                continue
+            total += child_stat.st_size
+    return total
+
+
+def _report_kept_venv(metadata, output, reason=None):
+    value = metadata.get("venv")
+    if not value:
+        if reason:
+            output("Kept virtualenv (no path in installation metadata): " + reason)
+        return
+    size = _safe_path_size(value)
+    size_text = f" ({_format_size(size)})" if size is not None else ""
+    line = f"Kept virtualenv {value}{size_text}"
+    if reason:
+        line += ": " + reason
+    output(line)
+
+
+def _validate_venv_removal(metadata, env):
+    if not metadata.get("managed_venv"):
+        return None, "not managed by installer"
+    value = metadata.get("venv")
+    if not isinstance(value, str) or not value.strip():
+        return None, "empty or invalid path"
+    if "\x00" in value or not os.path.isabs(value):
+        return None, "path is not absolute"
+    if os.path.normpath(value) != value:
+        return None, "path is not canonical"
+    path = Path(value)
+    if path == Path(path.anchor) or ".." in path.parts:
+        return None, "invalid virtualenv path"
+    current = Path(path.anchor)
+    try:
+        for part in path.parts[1:]:
+            current = current / part
+            current_stat = os.lstat(current)
+            if stat.S_ISLNK(current_stat.st_mode):
+                return None, "symlink in virtualenv path"
+    except FileNotFoundError:
+        return None, "path does not exist"
     except OSError as error:
-        output(f"Kept virtualenv {venv_path} (cannot verify contents: {error})")
-        return
-    if not matches:
-        output(f"Kept virtualenv {venv_path} "
-               "(contents changed or unknown files found)")
-        return
-    shutil.rmtree(venv_path)
-    output(f"Removed installer-managed virtualenv {venv_path}")
+        return None, "cannot inspect path: " + str(error)
+    try:
+        resolved = path.resolve(strict=True)
+    except OSError as error:
+        return None, "cannot resolve path: " + str(error)
+    if resolved != path:
+        return None, "path is not canonical"
+    if not path.is_dir():
+        return None, "not a directory"
+    env = os.environ if env is None else env
+    home_text = env.get("HOME") or str(Path.home())
+    try:
+        home = Path(os.path.abspath(home_text)).resolve()
+    except OSError:
+        home = Path(os.path.abspath(home_text))
+    if resolved == home or resolved in home.parents:
+        return None, "path is home directory or its ancestor"
+    for system_root in ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc",
+                        "/boot", "/dev", "/proc", "/sys", "/run", "/var",
+                        "/opt", "/srv"):
+        root = Path(system_root)
+        if resolved == root or root in resolved.parents:
+            return None, "path is in a system directory"
+    marker = _marker_data(path)
+    if marker is None:
+        return None, "not marked as installer-managed"
+    if marker.get("tainted"):
+        return None, "environment is marked as partial or modified"
+    if marker.get("state") not in (None, "complete"):
+        return None, "environment setup is incomplete"
+    return path, None
 
 
-def _purge(paths, output):
+def _remove_managed_venv(metadata, output, *, remove_venv=False, env=None):
+    value = metadata.get("venv")
+    if not metadata.get("managed_venv"):
+        if value:
+            _report_kept_venv(metadata, output, "not managed by installer")
+        return
+    if not remove_venv:
+        reason = None
+        if not isinstance(value, str) or not value:
+            reason = "empty or invalid path"
+        elif not os.path.isabs(value):
+            reason = "path is not absolute"
+        _report_kept_venv(metadata, output, reason)
+        return
+    path, reason = _validate_venv_removal(metadata, env)
+    if reason:
+        _report_kept_venv(metadata, output, reason)
+        return
+    size = _safe_path_size(str(path))
+    size_text = f" ({_format_size(size)})" if size is not None else ""
+    output(f"Warning: --remove-venv will permanently delete virtualenv "
+           f"{path}{size_text}.")
+    try:
+        answer = input(f"Remove virtualenv {path}? [y/N]: ")
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes", "да", "д"):
+        output(f"Kept virtualenv {path}{size_text} (removal not confirmed)")
+        return
+    shutil.rmtree(path)
+    output(f"Removed installer-managed virtualenv {path}")
+
+
+def _purge(paths, output, protected=None):
+    protected_path = None
+    if isinstance(protected, str) and protected and os.path.isabs(protected):
+        protected_path = Path(protected)
     for path in (paths.config_dir, paths.state_dir, paths.cache_dir):
+        if (protected_path is not None and protected_path.exists()
+                and (protected_path == path or path in protected_path.parents)):
+            output(f"Skipped {path} because it contains preserved virtualenv "
+                   f"{protected_path}")
+            continue
         if path.is_symlink():
             output(f"Skipped symlinked path {path}")
         elif path.is_dir():
@@ -820,8 +879,11 @@ def _purge(paths, output):
             output(f"Removed {path}")
 
 
-def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, output=print):
+def uninstall(env=None, *, keep_venv=False, remove_venv=False, purge=False,
+              no_systemctl=False, output=print):
     env = os.environ if env is None else env
+    if keep_venv and remove_venv:
+        raise InstallError("use either --keep-venv or --remove-venv")
     paths = Paths.from_env(env)
     target_dir = data_dir(env)
     bindir = bin_dir(env)
@@ -892,14 +954,13 @@ def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, out
                     raise InstallError(
                         f"refusing to remove {target_dir}: ownership changed")
                 shutil.rmtree(target_dir)
-            if metadata.get("venv"):
-                if keep_venv:
-                    output(f"Kept virtualenv {metadata['venv']}")
-                else:
-                    _remove_managed_venv(metadata, output)
+            _remove_managed_venv(
+                metadata, output,
+                remove_venv=bool(remove_venv and not keep_venv),
+                env=env)
             output("Removed Coinpaper Lite application and timer units")
             if purge:
-                _purge(paths, output)
+                _purge(paths, output, protected=metadata.get("venv"))
                 output("Removed configuration, measurements and cached quotes")
             else:
                 output("Configuration and measurements remain in " +

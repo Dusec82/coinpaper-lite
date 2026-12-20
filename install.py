@@ -34,15 +34,19 @@ def main(argv=None):
     parser.add_argument("--apply", action="store_true",
                         help="run the first wallpaper refresh after installing")
     parser.add_argument("--keep-venv", action="store_true",
-                        help="keep the installer-managed virtualenv on uninstall")
+                        help="keep the installer-managed virtualenv on uninstall (default)")
+    parser.add_argument("--remove-venv", action="store_true",
+                        help="ask for confirmation and remove the installer-managed virtualenv")
     parser.add_argument("--purge", action="store_true",
-                        help="also remove config, measurements and quote cache on uninstall")
+                        help="also remove config, measurements and quote cache on uninstall "
+                             "(does not remove the virtualenv)")
     args = parser.parse_args(argv)
     env = os.environ
     try:
         if args.uninstall:
             return installer.uninstall(
                 env, keep_venv=args.keep_venv, purge=args.purge,
+                remove_venv=args.remove_venv,
                 no_systemctl=args.no_systemctl)
         if args.units_only:
             return installer.units_only(env)
