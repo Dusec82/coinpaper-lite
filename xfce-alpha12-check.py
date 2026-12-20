@@ -444,7 +444,7 @@ def lite_json(log, paths, *args, timeout=180):
 
 def stop_timer(log):
     for unit in ("coinpaper-lite.timer", "coinpaper-lite.service"):
-        run(["systemctl", "--user", "stop", unit], log, check=False)
+        run(["systemctl", "--user", "stop", unit], log)
 
 
 def apply_wallpaper(log, paths, *, attempts=10, delay=2):

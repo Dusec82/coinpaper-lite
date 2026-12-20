@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import types
@@ -186,6 +187,45 @@ class Alpha12CheckTest(unittest.TestCase):
         self.assertEqual(call.call_count, 2)
         sleep.assert_called_once_with(2)
         self.assertTrue(log.infos)
+
+    def test_stop_timer_propagates_systemctl_error(self):
+        class FakeLog:
+            def __init__(self):
+                self.infos = []
+
+            def info(self, message):
+                self.infos.append(message)
+
+        calls = []
+
+        def failing_capture(command, *, timeout=60, cwd=None):
+            calls.append(list(command))
+            return subprocess.CompletedProcess(
+                command, 1, stdout="", stderr="Failed to stop unit")
+
+        log = FakeLog()
+        with patch.object(
+                self.script, "capture", side_effect=failing_capture):
+            with self.assertRaises(self.script.CheckError) as raised:
+                self.script.stop_timer(log)
+        self.assertEqual(
+            calls, [["systemctl", "--user", "stop", "coinpaper-lite.timer"]])
+        self.assertIn("кодом 1", str(raised.exception))
+
+        calls = []
+
+        def successful_capture(command, *, timeout=60, cwd=None):
+            calls.append(list(command))
+            return subprocess.CompletedProcess(
+                command, 0, stdout="", stderr="")
+
+        with patch.object(
+                self.script, "capture", side_effect=successful_capture):
+            self.script.stop_timer(FakeLog())
+        self.assertEqual(calls, [
+            ["systemctl", "--user", "stop", "coinpaper-lite.timer"],
+            ["systemctl", "--user", "stop", "coinpaper-lite.service"],
+        ])
 
 
 if __name__ == "__main__":
