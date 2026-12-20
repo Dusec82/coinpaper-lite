@@ -59,25 +59,144 @@ class XfceExtendedTest(unittest.TestCase):
             self.script.xfce_applied_errors(self.entries, ["eDP-1", "HDMI-1"]),
             ["нет свойства backdrop для активного монитора HDMI-1"])
 
-    def test_scaling_metrics_ignores_monitor_order_and_detects_changes(self):
-        def run(monitors, factor, mode):
-            output = types.SimpleNamespace(
-                returncode=0,
-                stdout=f"{mode}     60.00*+\n")
-            values = {"/Gdk/WindowScalingFactor": factor, "/Xft/DPI": "98304"}
-            with patch.object(self.script, "active_monitors", return_value=monitors), \
-                    patch.object(self.script, "capture", return_value=output), \
-                    patch.object(self.script, "xfconf_xsettings",
-                                 side_effect=lambda key: values.get(key)):
-                return self.script.scaling_metrics({})
+    def scaling_metrics_for(self, outputs, *, factor="1", dpi="98304",
+                            returncode=0, stdout=None):
+        if stdout is None:
+            lines = [
+                "Screen 0: minimum 8 x 8, current 3840 x 1080, "
+                "maximum 32767 x 32767",
+            ]
+            for name, state, mode, refresh, transform in outputs:
+                lines.append(
+                    f"{name} {state} {mode}+0+0 (0x40) normal "
+                    "(normal left inverted right x axis y axis) 309mm x 174mm")
+                if transform is not None:
+                    lines.append(
+                        "    Transform:  "
+                        + " ".join(f"{value:.6f}" for value in transform[:3]))
+                    lines.append(
+                        "                "
+                        + " ".join(f"{value:.6f}" for value in transform[3:6]))
+                    lines.append(
+                        "                "
+                        + " ".join(f"{value:.6f}" for value in transform[6:9]))
+                    lines.append("               filter: ")
+                lines.append(f"   {mode}     {refresh}*+")
+            stdout = "\n".join(lines) + "\n"
+        values = {"/Gdk/WindowScalingFactor": factor, "/Xft/DPI": dpi}
+        output = types.SimpleNamespace(returncode=returncode, stdout=stdout)
+        with patch.object(self.script, "capture", return_value=output), \
+                patch.object(self.script, "xfconf_xsettings",
+                             side_effect=lambda key: values.get(key)):
+            return self.script.scaling_metrics({})
 
-        base = run(["eDP-1", "HDMI-1"], "1", "1920x1080")
-        reordered = run(["HDMI-1", "eDP-1"], "1", "1920x1080")
-        scaled = run(["eDP-1", "HDMI-1"], "2", "1920x1080")
-        self.assertEqual(base, reordered)
-        self.assertNotEqual(base, scaled)
-        self.assertIn("мониторы: HDMI-1, eDP-1",
-                      self.script.scaling_description(base))
+    IDENTITY = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+    def test_scaling_ignores_monitor_config_order_and_modes(self):
+        both = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+            ("HDMI-1", "connected", "2560x1440", "60.00", self.IDENTITY),
+        ])
+        reconfigured = self.scaling_metrics_for([
+            ("HDMI-1", "connected", "1920x1080", "75.00", self.IDENTITY),
+            ("eDP-1", "connected", "1280x720", "59.94", self.IDENTITY),
+        ])
+        single = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ])
+        self.assertEqual(both, reconfigured)
+        self.assertEqual(
+            self.script.scaling_comparison(both, reconfigured)["status"],
+            "unchanged")
+        self.assertEqual(
+            self.script.scaling_comparison(both, single)["status"], "unchanged")
+        self.assertEqual(
+            self.script.scaling_comparison(single, both)["status"], "unchanged")
+        self.assertIn("XRandR Transform HDMI-1=",
+                      self.script.scaling_description(both))
+        self.assertNotIn("мониторы", self.script.scaling_description(both))
+
+    def test_scaling_ignores_transform_of_new_or_removed_monitor(self):
+        scaled_hdmi = (1.5, 0.0, 0.0, 0.0, 1.5, 0.0, 0.0, 0.0, 1.0)
+        previous = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ])
+        current = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+            ("HDMI-1", "connected", "1920x1080", "60.00", scaled_hdmi),
+        ])
+        self.assertEqual(
+            self.script.scaling_comparison(previous, current)["status"],
+            "unchanged")
+        self.assertEqual(
+            self.script.scaling_comparison(current, previous)["status"],
+            "unchanged")
+
+    def test_scaling_detects_factor_dpi_and_xrandr_transform(self):
+        base = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ])
+        factor = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ], factor="2")
+        dpi = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ], dpi="147456")
+        transformed = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00",
+             (1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0)),
+        ])
+        for changed, expected in (
+                (factor, "/Gdk/WindowScalingFactor"),
+                (dpi, "/Xft/DPI"),
+                (transformed, "XRandR Transform eDP-1")):
+            result = self.script.scaling_comparison(base, changed)
+            self.assertEqual(result["status"], "changed")
+            self.assertTrue(any(expected in item for item in result["changes"]))
+
+    def test_scaling_unverified_without_reliable_signals(self):
+        unavailable = self.scaling_metrics_for(
+            [], factor=None, dpi=None, returncode=1, stdout="")
+        result = self.script.scaling_comparison(unavailable, unavailable)
+        self.assertEqual(result["status"], "unverified")
+        self.assertTrue(result["problems"])
+        no_transform = self.scaling_metrics_for(
+            [("eDP-1", "connected", "1920x1080", "60.00", None)],
+            factor=None, dpi=None)
+        self.assertEqual(
+            self.script.scaling_comparison(no_transform, no_transform)["status"],
+            "unverified")
+        missing_one_side = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ], factor="2")
+        with_result = self.script.scaling_comparison(no_transform,
+                                                     missing_one_side)
+        self.assertEqual(with_result["status"], "unverified")
+        stable = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ], factor=None)
+        missing_factor = self.scaling_metrics_for([
+            ("eDP-1", "connected", "1920x1080", "60.00", self.IDENTITY),
+        ], factor="2")
+        self.assertEqual(
+            self.script.scaling_comparison(stable, missing_factor)["status"],
+            "unverified")
+
+    def test_parse_xrandr_transforms_ignores_disconnected_outputs(self):
+        text = (
+            "Screen 0: minimum 8 x 8, current 1920 x 1080\n"
+            "eDP-1 connected 1920x1080+0+0 normal\n"
+            "    Transform:  1.250000 0.000000 0.000000\n"
+            "                0.000000 1.250000 0.000000\n"
+            "                0.000000 0.000000 1.000000\n"
+            "               filter: \n"
+            "HDMI-1 disconnected 1920x1080+0+0 normal\n"
+            "    Transform:  2.000000 0.000000 0.000000\n"
+            "                0.000000 2.000000 0.000000\n"
+            "                0.000000 0.000000 1.000000\n")
+        parsed = self.script.parse_xrandr_transforms(text)
+        self.assertEqual(
+            parsed, {"eDP-1": (1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0)})
 
 
 if __name__ == "__main__":

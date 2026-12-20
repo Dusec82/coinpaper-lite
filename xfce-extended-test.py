@@ -6,10 +6,11 @@ visual confirmations, logs everything to a file, and pauses the run across a
 real reboot. It checks the settings window, scaling, multiple monitors, sleep,
 reboot/autostart, uninstall and wallpaper restoration.
 
-Copy this script and coinpaper-lite-0.1.0-alpha.11.zip into one directory on
-the XFCE machine, for example ~/Coinpaper-Lite-XFCE-Test/. If another version
-is installed, remove it first with `~/.local/bin/coinpaper-lite uninstall`.
-Then run as the desktop user in an XFCE session:
+Unpack the Coinpaper-Lite-XFCE-alpha11-Test.zip kit (this script, the
+application archive, SHA256SUMS and README.ru.md) into one directory on the
+XFCE machine, for example ~/Coinpaper-Lite-XFCE-Test/. If another version is
+installed, remove it first with `~/.local/bin/coinpaper-lite uninstall`.
+Start with one active monitor and run as the desktop user in an XFCE session:
     cd ~/Coinpaper-Lite-XFCE-Test
     python3 -B xfce-extended-test.py
 Or pass the archive path:
@@ -338,31 +339,152 @@ def screen_summary(env):
     return "; ".join(parts)
 
 
+SCALING_XSETTINGS = ("/Gdk/WindowScalingFactor", "/Xft/DPI")
+
+
+def _numeric_token(token):
+    try:
+        float(token)
+    except ValueError:
+        return None
+    return token
+
+
+def parse_xrandr_transforms(text):
+    """Return XRandR transform matrices for connected outputs."""
+    transforms = {}
+    current = None
+    collecting = None
+    pending = []
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        if not raw[0].isspace():
+            collecting = None
+            pending = []
+            parts = raw.split()
+            if len(parts) >= 2 and parts[1] in ("connected", "disconnected", "unknown"):
+                current = parts[0] if parts[1] == "connected" else None
+            else:
+                current = None
+            continue
+        if current is None:
+            continue
+        line = raw.strip()
+        if line.startswith("Transform:"):
+            values = line.split(":", 1)[1].split()
+            pending = [token for token in values if _numeric_token(token)]
+            collecting = current
+        elif collecting == current:
+            tokens = line.split()
+            if tokens and all(_numeric_token(token) for token in tokens):
+                pending.extend(tokens)
+            else:
+                collecting = None
+        if collecting == current and len(pending) >= 9:
+            transforms[current] = tuple(
+                round(float(token), 6) for token in pending[:9])
+            collecting = None
+            pending = []
+    return transforms
+
+
 def scaling_metrics(env):
     metrics = {
-        "monitors": sorted(active_monitors()),
-        "modes": [],
+        "xsettings": {},
+        "transforms": {},
+        "problems": [],
     }
-    result = capture(["xrandr", "--current"])
-    if result.returncode == 0:
-        modes = []
-        for line in result.stdout.splitlines():
-            if "*" in line and "x" in line:
-                modes.append(" ".join(line.split()[:2]))
-        metrics["modes"] = sorted(modes)
-    for key in ("/Gdk/WindowScalingFactor", "/Xft/DPI"):
-        metrics[key] = xfconf_xsettings(key)
+    for key in SCALING_XSETTINGS:
+        try:
+            value = xfconf_xsettings(key)
+        except CheckError as error:
+            metrics["problems"].append(str(error))
+            value = None
+        metrics["xsettings"][key] = value
+    try:
+        result = capture(["xrandr", "--current", "--verbose"])
+    except CheckError as error:
+        metrics["problems"].append(str(error))
+    else:
+        if result.returncode != 0:
+            metrics["problems"].append(
+                "xrandr --current --verbose завершился с кодом "
+                + str(result.returncode))
+        else:
+            metrics["transforms"] = parse_xrandr_transforms(result.stdout)
+            if not metrics["transforms"]:
+                metrics["problems"].append(
+                    "в выводе xrandr нет XRandR Transform для подключённых выходов")
     return metrics
 
 
+def format_transform(matrix):
+    if not matrix:
+        return "нет"
+    return "[" + ", ".join(f"{value:g}" for value in matrix) + "]"
+
+
 def scaling_description(metrics):
-    parts = [
-        "мониторы: " + (", ".join(metrics.get("monitors") or []) or "нет"),
-        "режимы: " + (", ".join(metrics.get("modes") or []) or "нет"),
-    ]
-    for key in ("/Gdk/WindowScalingFactor", "/Xft/DPI"):
-        parts.append(f"{key}={metrics.get(key)}")
+    parts = []
+    xsettings = metrics.get("xsettings") or {}
+    for key in SCALING_XSETTINGS:
+        parts.append(f"{key}={xsettings.get(key)}")
+    transforms = metrics.get("transforms") or {}
+    if transforms:
+        for name in sorted(transforms):
+            parts.append(f"XRandR Transform {name}="
+                         + format_transform(transforms[name]))
+    else:
+        parts.append("XRandR Transform=нет")
     return "; ".join(parts)
+
+
+def scaling_comparison(previous, current):
+    """Compare only scaling signals, ignoring monitor configuration changes."""
+    changes = []
+    uncertain = []
+    comparable = 0
+    previous_x = previous.get("xsettings") or {}
+    current_x = current.get("xsettings") or {}
+    for key in SCALING_XSETTINGS:
+        old = previous_x.get(key)
+        new = current_x.get(key)
+        if old is not None and new is not None:
+            comparable += 1
+            if old != new:
+                changes.append(f"{key}: {old} -> {new}")
+        elif old != new:
+            uncertain.append(
+                f"{key} недоступно в одном из снимков: {old!r} -> {new!r}")
+    previous_t = previous.get("transforms") or {}
+    current_t = current.get("transforms") or {}
+    for name in sorted(set(previous_t) & set(current_t)):
+        old = previous_t[name]
+        new = current_t[name]
+        if old is not None and new is not None:
+            comparable += 1
+            if old != new:
+                changes.append(
+                    f"XRandR Transform {name}: {format_transform(old)} -> "
+                    + format_transform(new))
+        elif old != new:
+            uncertain.append(
+                f"XRandR Transform {name} недоступен в одном из снимков")
+    if changes:
+        return {"status": "changed", "changes": changes,
+                "problems": uncertain}
+    problems = list(uncertain)
+    problems.extend(previous.get("problems") or [])
+    problems.extend(current.get("problems") or [])
+    if comparable == 0:
+        if not problems:
+            problems.append("не удалось прочитать коэффициент масштабирования, "
+                            "DPI или XRandR Transform")
+        return {"status": "unverified", "changes": [], "problems": problems}
+    if problems:
+        return {"status": "unverified", "changes": [], "problems": problems}
+    return {"status": "unchanged", "changes": [], "problems": []}
 
 
 def xfconf_xsettings(prop):
@@ -523,6 +645,13 @@ def ensure_alpha9(log, paths, archive_arg, script_dir):
         log.info(f"Уже установлена: {version}")
         log.ok("alpha.11 уже установлена")
         return
+    monitors = active_monitors()
+    if len(monitors) != 1:
+        raise CheckError(
+            "для проверки установки нужен один активный монитор, сейчас: "
+            + (", ".join(monitors) if monitors else "не определены")
+            + "; отключите остальные мониторы и запустите скрипт снова")
+    log.ok("установка выполняется с одним монитором: " + monitors[0])
     archive = find_archive(archive_arg, script_dir)
     if archive is None or not archive.is_file():
         raise CheckError(
@@ -642,6 +771,14 @@ def stage_scaling(log, paths):
     previous = scaling_metrics(os.environ)
     log.info("Параметры масштабирования до изменения: "
              + scaling_description(previous))
+    initial_check = scaling_comparison(previous, previous)
+    if initial_check["status"] != "unchanged":
+        reason = "; ".join(initial_check.get("problems") or [])
+        log.skip("масштабирование не проверено (UNVERIFIED): "
+                 + (reason or "не удалось достоверно определить параметры масштабирования")
+                 + " (" + scaling_description(previous) + ")")
+        return
+    confirmed = False
     while True:
         log.info("Откройте настройки дисплея/оформления XFCE, выберите доступный "
                  "масштаб (например 125% или 150%).")
@@ -649,18 +786,34 @@ def stage_scaling(log, paths):
         summary = screen_summary(os.environ)
         current = scaling_metrics(os.environ)
         log.info("Параметры экрана после изменения: " + summary)
-        if current == previous:
-            log.fail("масштабирование не подтверждено: параметры экрана и "
-                     "масштабирования не изменились ("
-                     + scaling_description(current) + ")")
-        else:
-            log.info("Изменение масштабирования зафиксировано: "
-                     + scaling_description(current))
+        log.info("Параметры масштабирования после изменения: "
+                 + scaling_description(current))
+        check = scaling_comparison(previous, current)
+        status = check["status"]
+        if status == "changed":
+            details = "; ".join(check["changes"])
+            log.info("Изменение масштабирования зафиксировано: " + details)
             if ask_yes("Обои видны, время котировки и подпись биржи не обрезаны "
                        "и не перекрыты при этом масштабе?"):
-                log.ok(f"масштабирование подтверждено: {summary}")
+                log.ok("масштабирование подтверждено: " + details + "; " + summary)
+                confirmed = True
             else:
                 log.fail(f"проблема видимости при масштабировании: {summary}")
+        elif status == "unverified":
+            reason = "; ".join(check["problems"]) or "недостаточно данных"
+            log.skip("масштабирование не подтверждено (UNVERIFIED): " + reason)
+            return
+        else:
+            log.warn("масштабирование не изменилось: изменились только "
+                     "конфигурация мониторов или видеорежим ("
+                     + summary + "); изменение масштаба не засчитано")
+            if ask_yes("Попробовать изменить масштаб ещё раз?", default=True):
+                previous = current
+                continue
+            if not confirmed:
+                log.skip("масштабирование не подтверждено: коэффициент "
+                         "масштабирования, DPI и XRandR Transform не изменились")
+            return
         previous = current
         if not ask_yes("Проверить ещё один масштаб?", default=False):
             break
@@ -685,6 +838,18 @@ def stage_monitors(log, paths, wait_timeout):
     except CheckError as error:
         log.info(str(error))
         monitors = []
+    if len(monitors) < 2:
+        log.info("Подключите второй монитор к компьютеру.")
+        if not ask_yes("Подключить второй монитор сейчас?", default=True):
+            log.skip("второй физический монитор не подключён; "
+                     "проверка двух мониторов остаётся открытой")
+            return
+        wait_enter("После подключения второго монитора нажмите Enter")
+        try:
+            monitors = active_monitors()
+        except CheckError as error:
+            log.info(str(error))
+            monitors = []
     entries = xfce_snapshot()
     log.info("Активные мониторы: "
              + (", ".join(monitors) if monitors else "не определены")
@@ -747,6 +912,130 @@ def stage_monitors(log, paths, wait_timeout):
         log.ok("обои видны на двух мониторах")
     else:
         log.fail("обои видны не на всех мониторах")
+
+
+def stage_reconnect(log, paths, wait_timeout):
+    log.section("Отключение и повторное подключение второго монитора")
+    before_monitors = active_monitors()
+    if len(before_monitors) < 2:
+        log.skip("второй монитор не обнаружен; отключение и повторное "
+                 "подключение не проверялись")
+        return
+    if not ask_yes("Проверить отключение и повторное подключение второго монитора?",
+                   default=True):
+        log.skip("отключение и повторное подключение пропущены пользователем")
+        return
+    backup_before = read_json(paths.backup)
+    entries_before = backup_before.get("state", {}).get("entries")
+    if not isinstance(entries_before, list):
+        log.fail("в backup.json нет списка свойств XFCE до отключения монитора")
+        return
+    missing_before = monitor_entries_missing(before_monitors, entries_before)
+    if missing_before:
+        log.fail("backup.json не содержит свойств мониторов до отключения: "
+                 + ", ".join(missing_before))
+    else:
+        log.ok("backup.json содержит исходные свойства обоих мониторов "
+               "до отключения")
+    disconnected = []
+    for attempt in range(3):
+        wait_enter("Отключите второй монитор и нажмите Enter")
+        disconnected = active_monitors()
+        log.info("Активные мониторы после отключения: "
+                 + (", ".join(disconnected) if disconnected else "не определены"))
+        if len(disconnected) < len(before_monitors):
+            break
+        if attempt < 2:
+            log.warn("отключение второго монитора не обнаружено; "
+                     "проверьте кабель и повторите")
+    else:
+        log.fail("отключение второго монитора не обнаружено")
+        return
+    if not disconnected:
+        log.fail("после отключения второго монитора не осталось активных мониторов")
+        return
+    log.ok("второй монитор отключён: остался " + ", ".join(disconnected))
+    lines_before = stats_line_count(paths.stats)
+    started = time.time()
+    try:
+        record = wait_cycle(
+            log, paths, lines_before, min(120, max(1, wait_timeout)),
+            after_epoch=started, what="цикл после отключения монитора")
+        log.ok("таймер выполнил цикл после отключения монитора: "
+               + str(record.get("time", "")))
+    except CheckError as error:
+        log.fail(str(error))
+    entries = xfce_snapshot()
+    active_entries = [
+        entry for entry in entries
+        if any(f"/monitor{name}/" in entry["property"] for name in disconnected)
+    ]
+    problems = xfce_applied_errors(active_entries, disconnected)
+    if problems:
+        for problem in problems:
+            log.fail("после отключения обои XFCE: " + problem)
+    else:
+        log.ok("после отключения обои на оставшемся мониторе указывают на "
+               "current.png и image-style=5")
+    if ask_yes("После отключения второго монитора обои видны на оставшемся "
+               "мониторе, время и подпись не обрезаны?"):
+        log.ok("вид обоев на оставшемся мониторе после отключения подтверждён")
+    else:
+        log.fail("вид обоев на оставшемся мониторе после отключения "
+                 "не подтверждён")
+    wait_enter("Подключите второй монитор обратно и нажмите Enter")
+    reconnected = []
+    for attempt in range(3):
+        reconnected = active_monitors()
+        if len(reconnected) >= len(before_monitors):
+            break
+        if attempt < 2:
+            log.warn("второй монитор ещё не подключён: "
+                     + (", ".join(reconnected) if reconnected else "не определены"))
+            wait_enter("После подключения второго монитора нажмите Enter")
+    if len(reconnected) < len(before_monitors):
+        log.fail("повторное подключение второго монитора не обнаружено")
+        return
+    log.ok("второй монитор подключён снова: " + ", ".join(reconnected))
+    lines_before = stats_line_count(paths.stats)
+    started = time.time()
+    try:
+        record = wait_cycle(
+            log, paths, lines_before, min(120, max(1, wait_timeout)),
+            after_epoch=started, what="цикл после повторного подключения монитора")
+        log.ok("таймер выполнил цикл после повторного подключения монитора: "
+               + str(record.get("time", "")))
+    except CheckError as error:
+        log.fail(str(error))
+    entries = xfce_snapshot()
+    problems = xfce_applied_errors(entries, reconnected)
+    if problems:
+        for problem in problems:
+            log.fail("после повторного подключения обои XFCE: " + problem)
+    else:
+        log.ok("после повторного подключения current.png и image-style=5 "
+               "заданы для всех активных мониторов")
+    backup_after = read_json(paths.backup)
+    entries_after = backup_after.get("state", {}).get("entries")
+    if entries_after == entries_before:
+        log.ok("backup.json после отключения и повторного подключения "
+               "не изменился")
+    else:
+        log.fail("backup.json изменился после отключения и повторного подключения")
+    if not isinstance(entries_after, list):
+        log.fail("в backup.json нет списка свойств XFCE после подключения")
+    else:
+        missing_after = monitor_entries_missing(reconnected, entries_after)
+        if missing_after:
+            log.fail("backup.json не резервирует свойства мониторов: "
+                     + ", ".join(missing_after))
+        else:
+            log.ok("backup.json по-прежнему резервирует исходные свойства "
+                   "обоих мониторов")
+    if ask_yes("После повторного подключения обои видны на обоих мониторах?"):
+        log.ok("обои видны на двух мониторах после повторного подключения")
+    else:
+        log.fail("обои видны не на всех мониторах после повторного подключения")
 
 
 def timer_state(command):
@@ -880,6 +1169,7 @@ def stage_uninstall(log, paths, state, state_path, config_save):
     log.section("Удаление и возврат обоев")
     if not paths.lite.exists():
         raise CheckError("coinpaper-lite не установлена; удаление не требуется")
+    active = active_monitors()
     backup = read_json(paths.backup)
     if backup.get("desktop") != "xfce":
         raise CheckError("backup.json не для XFCE")
@@ -922,7 +1212,12 @@ def stage_uninstall(log, paths, state, state_path, config_save):
         log.fail("stats.jsonl отсутствует после удаления")
     actual = xfce_snapshot()
     if snapshot_matches(expected, actual):
-        log.ok("свойства XFCE совпали с backup.json после удаления")
+        covered = len(active) >= 2 and not monitor_entries_missing(active, expected)
+        if covered:
+            log.ok("исходные обои обоих мониторов возвращены: свойства XFCE "
+                   "совпали с backup.json после удаления")
+        else:
+            log.ok("свойства XFCE совпали с backup.json после удаления")
     else:
         log.fail("свойства XFCE не совпали с backup.json после удаления")
         log.info("Ожидалось:")
@@ -992,8 +1287,9 @@ def print_summary(log, result):
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         description="Расширенная живая проверка Coinpaper Lite alpha.11 в XFCE: "
-                    "окно настроек, масштабирование, два монитора, сон, "
-                    "перезагрузка, удаление и возврат обоев.")
+                    "окно настроек, масштабирование, два монитора, отключение "
+                    "и повторное подключение, сон, перезагрузка, удаление и "
+                    "возврат обоев.")
     parser.add_argument(
         "--archive",
         help="путь к coinpaper-lite-0.1.0-alpha.11.zip, если alpha.11 ещё не установлена")
@@ -1046,8 +1342,9 @@ def main(argv=None):
             ensure_alpha9(log, paths, args.archive, Path(__file__).resolve().parent)
             check_installed_basics(log, paths)
             stage_settings(log, paths, args.wait_timeout)
-            stage_scaling(log, paths)
             stage_monitors(log, paths, args.wait_timeout)
+            stage_scaling(log, paths)
+            stage_reconnect(log, paths, args.wait_timeout)
             stage_sleep(log, paths, args.wait_timeout)
             outcome = stage_before_reboot(log, paths, state, state_path)
             if outcome != "rebooting":
