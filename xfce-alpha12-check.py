@@ -540,6 +540,8 @@ def stage_update(log, paths, archive11, archive12):
 
 def stage_changes(log, paths):
     log.section("Смена сцен, валют и периодов")
+    run(["systemctl", "--user", "stop", "coinpaper-lite.timer"],
+        log, check=False)
     changes = (
         ("Aurora", "BTC", "24H"),
         ("Landscape", "ETH", "7D"),
