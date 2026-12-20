@@ -23,7 +23,7 @@ Item {
     readonly property real plotTop: height * (zen ? .58 : land ? .37 : term ? .373 : .385)
     readonly property real depth: height * (zen ? .22 : land ? .305 : term ? .31 : .355)
     readonly property real span: width - 2*edge
-    readonly property bool stale: !!quote && now - quote.end*1000 >= 900000
+    readonly property bool stale: !!quote && Market.isStale(quote.end, now)
     readonly property string mono: "JetBrainsMono Nerd Font"
     readonly property string sans: "Adwaita Sans"
     property var old: null

@@ -97,7 +97,7 @@ def publish(target, data):
 
 
 def request_json(url, timeout=5):
-    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.1-alpha.2"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.1-alpha.3"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = response.read(262145)
     if len(payload) > 262144:
@@ -131,7 +131,10 @@ def candles(exchange, symbol, now, period="24H", cached=None):
                 fresh = [row for row in recent if row[0] >= resume]
                 if not fresh or min(row[0] for row in fresh) != resume:
                     raise ValueError("incomplete refresh")
-                return previous[:-1] + fresh
+                # Keep only the closed prefix needed to complete this window.
+                # A long break can otherwise push the merged list past 500 rows.
+                keep = count - len(fresh)
+                return previous[-keep-1:-1] + fresh
         return request_json(url + f"&start={start}&end={now}")
     if exchange == "Kraken":
         pair, key = KRAKEN_PAIRS[symbol]

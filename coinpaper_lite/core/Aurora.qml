@@ -15,7 +15,7 @@ Item {
     property real targetTone: 0
     property double now: Date.now()
     property string staleText: "STALE DATA"
-    readonly property bool stale: !!current && now - current.end*1000 >= 900000
+    readonly property bool stale: !!current && Market.isStale(current.end, now)
     property var current: null
     property var previous: null
     property var pairs: null

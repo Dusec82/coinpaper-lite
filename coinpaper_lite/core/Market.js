@@ -12,12 +12,20 @@ function assets(raw) {
     return registry
 }
 
+function isFuture(end, nowSeconds) {
+    return end > nowSeconds + 60
+}
+
+function isStale(end, nowMs) {
+    return isFuture(end, nowMs/1000) || nowMs - end*1000 >= 900000
+}
+
 function read(raw, now, symbol = "BTC", decimals = 0, period = "24H") {
     if (!raw || raw.length > 100000) return null
     let data
     try { data = JSON.parse(raw) } catch (_) { return null }
-    if (!data || !Number.isInteger(data.end) || data.end > now + 60
-        || !Array.isArray(data.bars) || (data.period || "24H") !== period) return null
+    if (!data || !Number.isInteger(data.end) || isFuture(data.end, now)
+        || !Array.isArray(data.bars) || (data.period === undefined ? "24H" : data.period) !== period) return null
     // Only the original BTC cache predates the symbol field.
     if ((data.symbol === undefined ? "BTC" : data.symbol) !== symbol) return null
     // Older snapshots were exclusively from Coinbase.
@@ -28,6 +36,7 @@ function read(raw, now, symbol = "BTC", decimals = 0, period = "24H") {
     if (!spec || data.bars.length !== spec[1]) return null
     const step = spec[0], bucketSize = spec[2]
     const bars = data.bars, rows = [], candles = []
+    let lastTradeEnd = null
     for (let i = 0; i < bars.length; ++i) {
         const b = bars[i]
         if (!Array.isArray(b) || b.length !== 6 || !b.every(Number.isFinite)
@@ -35,6 +44,7 @@ function read(raw, now, symbol = "BTC", decimals = 0, period = "24H") {
             || (i && b[0] !== bars[i-1][0] + step)
             || b[1] <= 0 || b[2] >= 1e10 || b[1] > Math.min(b[3], b[4])
             || b[2] < Math.max(b[3], b[4]) || b[5] < 0 || b[5] >= 1e10) return null
+        if (b[5] > 0) lastTradeEnd = b[0] + step
         if (!i) rows.push([b[0], b[3]])
         const end = i === bars.length-1 ? data.end : b[0]+step
         if (end < b[0] || end > b[0]+step) return null
@@ -51,6 +61,8 @@ function read(raw, now, symbol = "BTC", decimals = 0, period = "24H") {
             c[5] += b[5]
         }
     }
+    // Match quotes.read_cache at capture time, even when replaying offline.
+    if (lastTradeEnd === null || data.end - lastTradeEnd >= 300) return null
     let hi = 0, lo = 0
     for (let i = 1; i < rows.length; i++) {
         if (rows[i][1] > rows[hi][1]) hi = i
@@ -72,7 +84,7 @@ function read(raw, now, symbol = "BTC", decimals = 0, period = "24H") {
 // Match shared timestamps. Trim the outgoing tail at the new left edge
 // and grow incoming samples from the previous tip, without shifting peaks.
 function tween(a, b) {
-    if (!a || a.symbol !== b.symbol || a.period !== b.period || b.end - a.end > 1800) return null
+    if (!a || a.symbol !== b.symbol || a.period !== b.period || b.end < a.end || b.end - a.end > 1800) return null
     const left = Math.min(1, Math.max(0, (b.end - b.span - a.end + a.span) / a.span))
     const times = [left, 1]
     for (const p of a.points) if (p[0] > left) times.push(p[0])

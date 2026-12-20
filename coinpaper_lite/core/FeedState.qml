@@ -21,12 +21,14 @@ Item {
 
     function accept(raw) {
         if (symbols.indexOf(symbol) < 0) return false
-        const next = Market.read(raw, Date.now()/1000, symbol, assets[symbol].decimals, period)
+        const received = Date.now()
+        const next = Market.read(raw, received/1000, symbol, assets[symbol].decimals, period)
         if (!next) return false
-        now = Date.now()
+        now = received
         // onSymbolChanged runs before selectedQuote necessarily rebinds.
         // Timestamps are comparable only within one instrument.
-        if (!quote || quote.symbol !== next.symbol || quote.period !== next.period || next.end > quote.end) quote = next
+        if (!quote || quote.symbol !== next.symbol || quote.period !== next.period
+                || next.end > quote.end || Market.isFuture(quote.end, received/1000)) quote = next
         return true
     }
     function restoreQuote(raw) {
