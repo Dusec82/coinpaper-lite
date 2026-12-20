@@ -135,6 +135,8 @@ def _restore_path(path, state):
                 path.unlink()
             path.symlink_to(data)
         elif kind == "file":
+            if path.is_symlink():
+                path.unlink()
             payload, mode = data
             atomic_write(path, payload, mode=mode)
         elif path.is_symlink() or path.is_file():

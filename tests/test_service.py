@@ -257,6 +257,61 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(result["render"]["path"], str(output))
         self.assertEqual(list(self.paths.state_dir.glob(".render-*")), [])
 
+    def test_corrupt_last_json_is_ignored(self):
+        service._ensure_state(self.paths)
+        service.last_path(self.paths).write_text("{broken", encoding="utf-8")
+        info = service.status(self.paths, env=self.env)
+        self.assertIsNone(info["last"])
+        self.assertIn("last_error", info)
+        with environ(self.env):
+            result = self.apply()
+        self.assertEqual(result["status"], "ok", result)
+        self.assertIsInstance(
+            json.loads(service.last_path(self.paths).read_text()), dict)
+
+    def test_stats_rotation_and_write_errors_are_nonfatal(self):
+        service._ensure_state(self.paths)
+        stats = service.stats_path(self.paths)
+        old_lines = "".join(
+            json.dumps({"event": "apply", "status": "ok", "cpu_s": 1.0}) + "\n"
+            for _ in range(2))
+        stats.write_text(old_lines, encoding="utf-8")
+        with environ(self.env):
+            with patch.object(service, "STATS_MAX_BYTES", 100):
+                first = self.apply()
+        self.assertEqual(first["status"], "ok", first)
+        rotated = stats.with_name(stats.name + ".1")
+        self.assertEqual(rotated.read_text(encoding="utf-8"), old_lines)
+        self.assertTrue(stats.is_file())
+        summary = stats_summary(self.paths)
+        self.assertEqual(summary["cycles_ok"], 3)
+        stats.unlink()
+        rotated.unlink()
+        stats.mkdir()
+        with environ(self.env):
+            with patch.object(service, "STATS_MAX_BYTES", 10 ** 9):
+                second = self.apply()
+        self.assertEqual(second["status"], "ok", second)
+        self.assertEqual(second.get("stats_error"), "cannot write stats")
+
+    def test_symlinked_state_and_cache_directories_are_rejected(self):
+        base = tempdir(self)
+        env = base_env(base)
+        paths = paths_for(env)
+        external = base / "external"
+        external.mkdir()
+        paths.state_dir.parent.mkdir(parents=True)
+        paths.state_dir.symlink_to(external, target_is_directory=True)
+        with self.assertRaises(ServiceError):
+            service._ensure_state(paths)
+        paths.state_dir.unlink()
+        paths.cache_dir.parent.mkdir(parents=True)
+        paths.cache_dir.symlink_to(external, target_is_directory=True)
+        with self.assertRaises(ServiceError):
+            service.obtain_quote(self.config, paths, offline=True,
+                                 env=env, clock=self.clock)
+        self.assertEqual(list(external.iterdir()), [])
+
     def test_preview_and_apply_use_unique_render_paths(self):
         import hashlib
         import threading

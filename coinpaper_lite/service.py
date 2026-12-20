@@ -19,6 +19,7 @@ from .util import atomic_write
 ROOT = Path(__file__).resolve().parent
 CORE = ROOT / "core"
 STALE_SECONDS = 900
+STATS_MAX_BYTES = 1024 * 1024
 
 
 class ServiceError(RuntimeError):
@@ -54,6 +55,9 @@ def _lock_path(paths):
 
 
 def _ensure_state(paths):
+    if paths.state_dir.is_symlink():
+        raise ServiceError(
+            "refusing symlinked state directory: " + str(paths.state_dir))
     paths.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
@@ -91,7 +95,8 @@ def read_backup(paths):
     if (not isinstance(data, dict) or data.get("version") != 1
             or data.get("desktop") not in ("gnome", "cinnamon", "mate", "xfce", "lxqt")
             or not isinstance(data.get("state"), dict)):
-        raise ServiceError("wallpaper backup is invalid")
+        raise ServiceError(
+            "wallpaper backup is invalid: " + str(backup_path(paths)))
     return data
 
 
@@ -103,8 +108,16 @@ def _write_backup(paths, record):
 def _append_stats(paths, record):
     _ensure_state(paths)
     line = json.dumps(record, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n"
-    with stats_path(paths).open("a", encoding="utf-8") as stream:
-        stream.write(line)
+    path = stats_path(paths)
+    try:
+        if (path.exists()
+                and path.stat().st_size + len(line.encode("utf-8")) > STATS_MAX_BYTES):
+            os.replace(path, path.with_name(path.name + ".1"))
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(line)
+    except OSError:
+        return False
+    return True
 
 
 def _cpu_and_rss():
@@ -132,6 +145,9 @@ def obtain_quote(config, paths, *, offline=False, env=None, clock=time.time):
     quotes, _ = _core_modules()
     env = os.environ if env is None else env
     symbol, period = config["symbol"], config["period"]
+    if paths.cache_dir.is_symlink():
+        raise ServiceError(
+            "refusing symlinked cache directory: " + str(paths.cache_dir))
     paths.cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = quotes.cache_path(paths.cache_dir, symbol, period)
     started = time.monotonic()
@@ -216,11 +232,13 @@ def apply_cycle(config, paths, *, offline=False, env=None, clock=time.time, sett
                 "status": "skipped", "reason": "another apply is running",
                 "total_ms": round((time.monotonic() - started) * 1000, 1),
             }
-            _append_stats(paths, record)
+            if not _append_stats(paths, record):
+                record["stats_error"] = "cannot write stats"
             return record
         record = _apply_locked(config, paths, started=started, cpu_start=cpu_start,
                                offline=offline, env=env, clock=clock, settle_ms=settle_ms)
-        _append_stats(paths, record)
+        if not _append_stats(paths, record):
+            record["stats_error"] = "cannot write stats"
         return record
     finally:
         try:
@@ -267,7 +285,12 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
         shutil.rmtree(temp_dir, ignore_errors=True)
         temp_dir = None
         render_info["path"] = str(target)
-        previous = _read_json(last_path(paths)) or {}
+        try:
+            previous = _read_json(last_path(paths))
+        except ServiceError:
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
         changed = previous.get("image_sha256") != render_info["sha256"]
         backup_created = False
         if backup is None:
@@ -395,7 +418,8 @@ def restore_locked(paths, *, env=None):
     last_path(paths).unlink(missing_ok=True)
     record = {"event": "restore", "time": _now_iso(time.time()),
               "epoch": time.time(), "status": "ok", "desktop": adapter.name}
-    _append_stats(paths, record)
+    if not _append_stats(paths, record):
+        record["stats_error"] = "cannot write stats"
     return record
 
 
@@ -425,9 +449,14 @@ def status(paths, env=None):
     except ServiceError as error:
         result["backup"] = None
         result["backup_error"] = str(error)
-    last = _read_json(last_path(paths))
-    result["last"] = last if isinstance(last, dict) else None
-    if paths.cache_dir.is_dir():
+    try:
+        last = _read_json(last_path(paths))
+    except ServiceError as error:
+        result["last"] = None
+        result["last_error"] = str(error)
+    else:
+        result["last"] = last if isinstance(last, dict) else None
+    if paths.cache_dir.is_dir() and not paths.cache_dir.is_symlink():
         result["cache"] = sorted(path.name for path in paths.cache_dir.iterdir()
                                  if path.is_file() and not path.name.startswith("."))
     else:
@@ -438,8 +467,14 @@ def status(paths, env=None):
 def stats_summary(paths, interval_minutes=None):
     lines = []
     path = stats_path(paths)
-    if path.is_file():
-        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for stats_file in (path.with_name(path.name + ".1"), path):
+        if not stats_file.is_file():
+            continue
+        try:
+            content = stats_file.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for raw in content.splitlines():
             try:
                 item = json.loads(raw)
             except ValueError:

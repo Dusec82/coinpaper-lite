@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import types
 import unittest
 from unittest.mock import patch
@@ -197,6 +198,48 @@ class XfceExtendedTest(unittest.TestCase):
         parsed = self.script.parse_xrandr_transforms(text)
         self.assertEqual(
             parsed, {"eDP-1": (1.25, 0.0, 0.0, 0.0, 1.25, 0.0, 0.0, 0.0, 1.0)})
+
+    def test_checksum_missing_or_unlisted_is_error(self):
+        class FakeLog:
+            def __init__(self):
+                self.failures = []
+
+            def fail(self, message):
+                self.failures.append(message)
+
+            def ok(self, message):
+                pass
+
+        with TemporaryDirectory() as directory:
+            archive = Path(directory) / "coinpaper-lite.zip"
+            archive.write_bytes(b"archive")
+            log = FakeLog()
+            with self.assertRaises(self.script.CheckError):
+                self.script.verify_archive_checksum(archive, log)
+            self.assertTrue(log.failures)
+            (Path(directory) / "SHA256SUMS").write_text(
+                "0" * 64 + "  other.zip\n", encoding="utf-8")
+            log = FakeLog()
+            with self.assertRaises(self.script.CheckError):
+                self.script.verify_archive_checksum(archive, log)
+            self.assertTrue(log.failures)
+
+    def test_current_png_strays_ignores_preexisting_backup_value(self):
+        expected = [{
+            "property": "/backdrop/screen0/monitorDP-1/workspace0/last-image",
+            "value": "/home/user/.local/state/coinpaper-lite/current.png",
+        }]
+        self.assertEqual(self.script.current_png_strays(expected, expected), [])
+        actual = [{
+            "property": "/backdrop/screen0/monitorDP-1/workspace0/last-image",
+            "value": "/home/user/.local/state/coinpaper-lite/current.png",
+        }, {
+            "property": "/backdrop/screen0/monitoreDP-1/workspace0/last-image",
+            "value": "/home/user/.local/state/coinpaper-lite/current.png",
+        }]
+        strays = self.script.current_png_strays(expected, actual)
+        self.assertEqual([entry["property"] for entry in strays],
+                         ["/backdrop/screen0/monitoreDP-1/workspace0/last-image"])
 
 
 if __name__ == "__main__":

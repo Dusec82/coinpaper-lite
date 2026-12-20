@@ -34,14 +34,18 @@ def find_city(city):
     key = cities.normalize(text)
     if not key:
         raise ConfigError("city not found in offline index: " + text)
-    with closing(sqlite3.connect(cities.DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        row = db.execute("""
-            SELECT c.id, c.name, c.country, c.region, c.lat, c.lon, c.timezone, c.climate
-            FROM names JOIN cities AS c ON c.id = names.city
-            WHERE names.key = ?
-            ORDER BY c.population DESC, c.id LIMIT 1
-        """, (key,)).fetchone()
+    try:
+        with closing(sqlite3.connect(
+                cities.DATABASE.as_uri() + "?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            row = db.execute("""
+                SELECT c.id, c.name, c.country, c.region, c.lat, c.lon, c.timezone, c.climate
+                FROM names JOIN cities AS c ON c.id = names.city
+                WHERE names.key = ?
+                ORDER BY c.population DESC, c.id LIMIT 1
+            """, (key,)).fetchone()
+    except sqlite3.Error as error:
+        raise ConfigError("cannot read city index: " + str(error)) from None
     if row is None:
         raise ConfigError("city not found in offline index: " + text)
     return dict(row)
@@ -122,7 +126,9 @@ def _snapshot_files(paths):
     snapshot = {}
     for path in targets:
         try:
-            if path.is_file():
+            if path.is_symlink():
+                snapshot[path] = ("symlink", os.readlink(path))
+            elif path.is_file():
                 snapshot[path] = (path.read_bytes(), path.stat().st_mode & 0o777)
             else:
                 snapshot[path] = None
@@ -138,8 +144,18 @@ def _restore_files(snapshot):
             if saved is None:
                 if path.is_file() or path.is_symlink():
                     path.unlink()
+            elif (isinstance(saved, tuple) and len(saved) == 2
+                    and saved[0] == "symlink"):
+                if path.is_dir() and not path.is_symlink():
+                    errors.append(f"{path}: cannot restore symlink over directory")
+                    continue
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                path.symlink_to(saved[1])
             else:
                 data, mode = saved
+                if path.is_symlink():
+                    path.unlink()
                 atomic_write(path, data, mode=mode)
         except OSError as error:
             errors.append(f"{path}: {error}")

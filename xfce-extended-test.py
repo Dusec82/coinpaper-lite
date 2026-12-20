@@ -281,6 +281,17 @@ def snapshot_matches(expected, actual):
     return True
 
 
+def current_png_strays(expected, actual):
+    expected_values = {
+        entry["property"]: entry.get("value") for entry in expected
+    }
+    return [
+        entry for entry in actual
+        if "current.png" in str(entry.get("value"))
+        and expected_values.get(entry["property"]) != entry.get("value")
+    ]
+
+
 def monitor_entries_missing(monitors, entries):
     missing = []
     for monitor in monitors:
@@ -583,8 +594,8 @@ def find_archive(explicit, script_dir):
 def verify_archive_checksum(archive, log):
     sums = archive.parent / "SHA256SUMS"
     if not sums.is_file():
-        log.info("SHA256SUMS рядом с архивом не найден; проверка SHA-256 пропущена")
-        return
+        log.fail("SHA256SUMS рядом с архивом не найден")
+        raise CheckError("не найден SHA256SUMS рядом с архивом " + archive.name)
     expected = None
     for line in sums.read_text(encoding="utf-8", errors="replace").splitlines():
         parts = line.split()
@@ -592,8 +603,8 @@ def verify_archive_checksum(archive, log):
             expected = parts[0].lower()
             break
     if expected is None:
-        log.info(f"Архив {archive.name} не указан в SHA256SUMS; проверка пропущена")
-        return
+        log.fail(f"Архив {archive.name} не указан в SHA256SUMS")
+        raise CheckError(f"архив {archive.name} не указан в SHA256SUMS")
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if digest != expected:
         raise CheckError(
@@ -1226,13 +1237,19 @@ def stage_uninstall(log, paths, state, state_path, config_save):
         log.info("Получено:")
         for line in xfce_entry_lines(actual):
             log.info(line)
-    if any("current.png" in str(entry["value"]) for entry in actual):
-        log.fail("после удаления в XFCE остался путь current.png")
+    strays = current_png_strays(expected, actual)
+    if strays:
+        log.fail("после удаления в XFCE остался путь current.png: "
+                 + ", ".join(entry["property"] for entry in strays))
     if managed is True:
-        if paths.venv.exists():
-            log.fail(f"управляемое виртуальное окружение осталось: {paths.venv}")
+        if (paths.venv.exists() and "Kept virtualenv" in output
+                and str(paths.venv) in output):
+            log.ok("управляемое виртуальное окружение сохранено: " + str(paths.venv))
+        elif not paths.venv.exists():
+            log.fail("управляемое виртуальное окружение неожиданно удалено")
         else:
-            log.ok("управляемое виртуальное окружение удалено")
+            log.fail("вывод удаления не сообщил о сохранённом виртуальном "
+                     "окружении " + str(paths.venv))
     elif managed is False:
         log.info("Виртуальное окружение не управлялось установщиком; "
                  "оно не удаляется")

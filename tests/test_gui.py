@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -209,6 +210,27 @@ class SettingsTest(unittest.TestCase):
                     launcher=launcher, systemctl=False, apply=False)
         self.assertIn("rollback failed", str(raised.exception))
         self.assertIn("config: denied", str(raised.exception))
+
+    def test_snapshot_restore_preserves_symlinks(self):
+        self.paths.config_dir.mkdir(parents=True)
+        real = self.base / "real-config.json"
+        real.write_text(json.dumps(make_config()), encoding="utf-8")
+        self.paths.config_file.symlink_to(real)
+        snapshot = settings._snapshot_files(self.paths)
+        self.assertEqual(snapshot[self.paths.config_file], ("symlink", str(real)))
+        self.paths.config_file.unlink()
+        self.paths.config_file.write_text("changed", encoding="utf-8")
+        errors = settings._restore_files(snapshot)
+        self.assertEqual(errors, [])
+        self.assertTrue(self.paths.config_file.is_symlink())
+        self.assertEqual(os.readlink(self.paths.config_file), str(real))
+
+    def test_city_index_error_is_reported_as_config_error(self):
+        with patch.object(settings.sqlite3, "connect",
+                          side_effect=sqlite3.OperationalError("locked")):
+            with self.assertRaises(ConfigError) as raised:
+                settings.find_city("Moscow")
+        self.assertIn("cannot read city index", str(raised.exception))
 
     def test_save_settings_aborts_when_timer_state_is_unknown(self):
         original = make_config(scene="Landscape", city="Moscow",

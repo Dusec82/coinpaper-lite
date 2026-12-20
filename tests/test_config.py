@@ -33,6 +33,11 @@ class ConfigTest(unittest.TestCase):
             normalize(dict(config.DEFAULTS, city="A\nB"))
         with self.assertRaises(ConfigError):
             normalize(dict(config.DEFAULTS, extra=1))
+        with self.assertRaises(ConfigError):
+            normalize(dict(config.DEFAULTS, width=7680, height=7680))
+        self.assertEqual(
+            normalize(dict(config.DEFAULTS, width=7680, height=4320))["height"],
+            4320)
         partial = normalize({"scene": "Zen"}, partial=True)
         self.assertEqual(partial["scene"], "Zen")
         self.assertEqual(partial["symbol"], "BTC")
@@ -55,6 +60,29 @@ class ConfigTest(unittest.TestCase):
         paths.config_file.write_text(json.dumps(dict(config.DEFAULTS, unknown=1)))
         with self.assertRaises(ConfigError):
             load(paths)
+
+    def test_symlinked_config_paths(self):
+        base = tempdir(self)
+        paths = Paths(base / "config", base / "state", base / "cache")
+        target = base / "target-dir"
+        target.mkdir()
+        paths.config_home.mkdir(parents=True)
+        paths.config_dir.symlink_to(target, target_is_directory=True)
+        with self.assertRaises(ConfigError):
+            save(paths, make_config())
+        self.assertFalse((target / "config.json").exists())
+        with self.assertRaises(ConfigError):
+            load(paths)
+        paths.config_dir.unlink()
+        paths.config_dir.mkdir()
+        real = base / "real-config.json"
+        real.write_text(json.dumps(make_config()), encoding="utf-8")
+        paths.config_file.symlink_to(real)
+        self.assertEqual(load(paths)["scene"], "Aurora")
+        save(paths, make_config(scene="Zen"))
+        self.assertTrue(paths.config_file.is_symlink())
+        self.assertEqual(load(paths)["scene"], "Zen")
+        self.assertEqual(json.loads(real.read_text())["scene"], "Zen")
 
     def test_paths_and_language(self):
         env = {"HOME": "/home/example", "XDG_CONFIG_HOME": "relative", "XDG_STATE_HOME": "/s"}

@@ -10,10 +10,10 @@ rotation. No resident process or animated renderer is left behind.
 
 This is a local alpha build. Desktop adapters have been tested with real
 gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
-Cinnamon was verified in a live Linux Mint session, including install, update,
-the settings window and launcher, the timer and uninstall. Live sessions of
-GNOME, XFCE, MATE and LXQt still need manual verification; see
-[limits](#limits-and-testing).
+Live sessions were verified on Linux Mint (Cinnamon), Ubuntu (GNOME, Wayland),
+Linux Mint (XFCE, including two monitors, scaling, sleep and reboot) and Lubuntu
+(LXQt). A live MATE session and some scenarios on other desktops still need
+manual verification; see [limits](#limits-and-testing).
 
 ## Requirements
 
@@ -24,7 +24,8 @@ GNOME, XFCE, MATE and LXQt still need manual verification; see
   Tested with Python 3.14.10 and Qt/PySide6 6.12.1. Adwaita Sans and
   JetBrainsMono Nerd Font match the reference typography.
 - GNOME, Cinnamon or MATE: `gsettings` and the desktop's background schema.
-- XFCE: `xfconf-query` and at least one `/backdrop/.../last-image` property.
+- XFCE: `xfconf-query` and `xrandr`; existing `/backdrop/.../last-image`
+  properties are updated and missing properties for active monitors are created.
 - LXQt: `pcmanfm-qt` and a running LXQt session for live wallpaper updates.
 - systemd user units for automatic refreshes. `coinpaper-lite apply` can also
   be called from cron or any other scheduler.
@@ -129,7 +130,8 @@ Cycle options can be changed in the settings window, through `init` or by
 editing `config.json`. There is no automatic rotation between scenes or
 presets. Valid scenes are Aurora, Landscape, Zen, Terminal and
 Blueprint; assets BTC, ETH and SOL; ranges 1H, 24H, 7D and 30D. Width and
-height are output pixels from 320 to 7680. The interval is 1 to 1440 minutes,
+height are output pixels from 320 to 7680 and the frame area must not exceed
+`7680×4320` pixels. The interval is 1 to 1440 minutes,
 with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 `xfce` and `lxqt`. An unknown city is reported as an error.
 
@@ -155,7 +157,8 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 6. The desktop adapter sets the new image. On error the backup is kept so
    `restore` can still be repeated.
 7. One JSON line is appended to `stats.jsonl` with render time, total time,
-   process CPU, peak RSS, quote source, image hash and status.
+   process CPU, peak RSS, quote source, image hash and status. At 1 MiB the file
+   is rotated to `stats.jsonl.1` (one previous file is kept).
 
 Configuration lives in `$XDG_CONFIG_HOME/coinpaper-lite/config.json`, state
 and measurements in `$XDG_STATE_HOME/coinpaper-lite`, and quote caches in
@@ -229,9 +232,9 @@ virtualenv.
   monitors connected after the backup, LXQt, single-frame rendering, stale
   frames, locking, backup/restore, CLI, install and core delivery, extended
   script helpers, plus the settings window offscreen and the settings/apply
-  path. Actual desktop sessions, the live settings window, login/session
-  shutdown, physical monitors and login-time startup still require manual
-  checks on each desktop.
+  path. Live sessions were verified on Cinnamon, GNOME, XFCE and LXQt; MATE and
+  some scaling, sleep, reboot and physical-monitor scenarios on other desktops
+  still require manual checks.
 - Requests send only the instrument, interval and time bounds to public
   exchanges. No credentials are used. City lookup is local.
 

@@ -12,6 +12,7 @@ PERIODS = ("1H", "24H", "7D", "30D")
 DESKTOPS = ("auto", "gnome", "cinnamon", "mate", "xfce", "lxqt")
 LANGUAGES = ("auto", "ru", "en")
 MAX_CONFIG_BYTES = 65536
+MAX_PIXELS = 7680 * 4320
 
 DEFAULTS = {
     "scene": "Aurora",
@@ -100,6 +101,9 @@ def normalize(data, *, partial=False):
         value = merged[key]
         if type(value) is not int or not lower <= value <= upper:
             raise ConfigError(f"{key} must be an integer from {lower} to {upper}")
+    if merged["width"] * merged["height"] > MAX_PIXELS:
+        raise ConfigError(
+            f"image area must not exceed {MAX_PIXELS} pixels")
     if not isinstance(merged["desktop"], str) or merged["desktop"] not in DESKTOPS:
         raise ConfigError("invalid desktop: use auto or one of " + ", ".join(DESKTOPS[1:]))
     if not isinstance(merged["language"], str) or merged["language"] not in LANGUAGES:
@@ -112,6 +116,9 @@ def encode(data):
 
 
 def load(paths):
+    if paths.config_dir.is_symlink():
+        raise ConfigError(
+            "refusing symlinked configuration directory: " + str(paths.config_dir))
     try:
         raw = paths.config_file.read_bytes()
     except FileNotFoundError:
@@ -128,6 +135,9 @@ def load(paths):
 
 
 def save(paths, config):
+    if paths.config_dir.is_symlink():
+        raise ConfigError(
+            "refusing symlinked configuration directory: " + str(paths.config_dir))
     atomic_write(paths.config_file, encode(config), mode=0o644)
 
 
