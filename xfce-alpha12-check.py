@@ -442,6 +442,25 @@ def lite_json(log, paths, *args, timeout=180):
     return record
 
 
+def stop_timer(log):
+    for unit in ("coinpaper-lite.timer", "coinpaper-lite.service"):
+        run(["systemctl", "--user", "stop", unit], log, check=False)
+
+
+def apply_wallpaper(log, paths, *, attempts=10, delay=2):
+    for attempt in range(attempts):
+        record = lite_json(log, paths, "apply", "--json")
+        if record.get("status") == "ok":
+            return record
+        if record.get("status") == "skipped" and attempt + 1 < attempts:
+            log.info("применение ожидает освобождения блокировки; повтор")
+            time.sleep(delay)
+            continue
+        raise CheckError(
+            f"применение не прошло: {record}")
+    raise CheckError("применение не прошло после повторов")
+
+
 def read_config(paths):
     data = read_json(paths.config_file)
     if not isinstance(data, dict):
@@ -528,6 +547,7 @@ def stage_update(log, paths, archive11, archive12):
     for line in xfce_entry_lines(before_wallpaper):
         log.info(line)
     install_archive(log, archive11, label=PREVIOUS)
+    stop_timer(log)
     check_installed_basics(log, paths, PREVIOUS)
     backup = read_json(paths.backup)
     entries = backup.get("state", {}).get("entries")
@@ -550,9 +570,7 @@ def stage_update(log, paths, archive11, archive12):
         "--period", "7D", "--city", "Moscow", "--interval", "2",
         "--width", str(width), "--height", str(height),
         "--desktop", desktop)
-    baseline_record = lite_json(log, paths, "apply", "--json")
-    if baseline_record.get("status") != "ok":
-        raise CheckError("alpha.11 не применила базовые настройки")
+    baseline_record = apply_wallpaper(log, paths)
     baseline_config = read_config(paths)
     baseline_backup = read_json(paths.backup)
     if baseline_config.get("scene") != "Landscape" or baseline_config.get("symbol") != "ETH" \
@@ -561,6 +579,7 @@ def stage_update(log, paths, archive11, archive12):
     log.ok("alpha.11: пользовательские настройки Landscape/ETH/7D сохранены")
 
     install_archive(log, archive12, label=VERSION)
+    stop_timer(log)
     check_installed_basics(log, paths, VERSION)
     upgraded_config = read_config(paths)
     if upgraded_config != baseline_config:
@@ -583,8 +602,7 @@ def stage_update(log, paths, archive11, archive12):
 
 def stage_changes(log, paths):
     log.section("Смена сцен, валют и периодов")
-    run(["systemctl", "--user", "stop", "coinpaper-lite.timer"],
-        log, check=False)
+    stop_timer(log)
     changes = (
         ("Aurora", "BTC", "24H"),
         ("Landscape", "ETH", "7D"),
@@ -601,10 +619,7 @@ def stage_changes(log, paths):
         if (config.get("scene"), config.get("symbol"), config.get("period")) != (
                 scene, symbol, period):
             raise CheckError("config.json не принял новые сцену/валюту/период")
-        record = lite_json(log, paths, "apply", "--json")
-        if record.get("status") != "ok":
-            raise CheckError(
-                f"применение {scene} {symbol}/{period} не прошло: {record}")
+        record = apply_wallpaper(log, paths)
         if (record.get("scene"), record.get("symbol"), record.get("period")) != (
                 scene, symbol, period):
             raise CheckError("запись применения не совпала с настройками")

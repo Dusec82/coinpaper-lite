@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 import types
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import ROOT
@@ -163,6 +164,28 @@ class Alpha12CheckTest(unittest.TestCase):
             marker.symlink_to(base / "foreign-marker")
             with self.assertRaises(self.script.CheckError):
                 self.script.check_existing_venv(log, paths)
+
+    def test_apply_retries_skipped_lock(self):
+        class FakeLog:
+            def __init__(self):
+                self.infos = []
+
+            def info(self, message):
+                self.infos.append(message)
+
+        paths = types.SimpleNamespace()
+        log = FakeLog()
+        records = [
+            {"status": "skipped", "reason": "another apply is running"},
+            {"status": "ok", "scene": "Aurora"},
+        ]
+        with patch.object(self.script, "lite_json", side_effect=records) as call, \
+                patch.object(self.script.time, "sleep") as sleep:
+            record = self.script.apply_wallpaper(log, paths)
+        self.assertEqual(record["status"], "ok")
+        self.assertEqual(call.call_count, 2)
+        sleep.assert_called_once_with(2)
+        self.assertTrue(log.infos)
 
 
 if __name__ == "__main__":
