@@ -225,11 +225,14 @@ def snapshot_matches(expected, actual):
         entry["property"]: entry for entry in expected
         if entry.get("value") is not None
     }
-    actual_by_property = {entry["property"]: entry for entry in actual}
-    if set(expected_present) != set(actual_by_property):
+    actual_present = {
+        entry["property"]: entry for entry in actual
+        if entry.get("value") is not None
+    }
+    if set(expected_present) != set(actual_present):
         return False
     for prop, expected_entry in expected_present.items():
-        actual_entry = actual_by_property[prop]
+        actual_entry = actual_present[prop]
         for key in ("value", "style_property", "style"):
             if expected_entry.get(key) != actual_entry.get(key):
                 return False
@@ -604,7 +607,7 @@ def stage_timer(log, paths, timeout):
         f"{config['scene']} {config['symbol']}/{config['period']}")
 
 
-def restore_original_config(log, paths, original):
+def restore_original_config(log, paths, original, *, app_installed=False):
     if not original:
         return
     if isinstance(original, tuple):
@@ -614,6 +617,10 @@ def restore_original_config(log, paths, original):
         os.chmod(paths.config_file, mode)
         log.ok("исходный config.json восстановлен")
     elif original == "absent":
+        if app_installed:
+            log.info("config.json создан проверкой и сохранён, "
+                     "так как приложение осталось установленным")
+            return
         if paths.config_file.exists() or paths.config_file.is_symlink():
             paths.config_file.unlink()
             log.ok("config.json удалён, так как его не было до проверки")
@@ -690,6 +697,26 @@ def find_backup_original_config(paths):
     return "absent"
 
 
+def application_present(paths):
+    return (paths.lite.exists() or paths.lite.is_symlink()
+            or paths.data_dir.exists() or paths.data_dir.is_symlink())
+
+
+def finalize_check(log, paths, original_config, result):
+    app_installed = application_present(paths)
+    if app_installed:
+        log.info("приложение оставлено установленным; удалите его штатной "
+                 "командой ~/.local/bin/coinpaper-lite uninstall")
+    try:
+        restore_original_config(
+            log, paths, original_config, app_installed=app_installed)
+    except Exception as error:
+        log.fail(f"не удалось восстановить исходный config.json: {error}")
+    if log.failed:
+        return "FAIL"
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive-alpha11", help=f"путь к {ARCHIVE11}")
@@ -720,14 +747,8 @@ def main():
         log.fail("проверка прервана пользователем")
     finally:
         try:
-            if paths.lite.exists() or paths.data_dir.exists():
-                log.info("приложение оставлено установленным; удалите его штатной "
-                         "командой ~/.local/bin/coinpaper-lite uninstall")
+            result = finalize_check(log, paths, original_config, result)
         finally:
-            try:
-                restore_original_config(log, paths, original_config)
-            except OSError as error:
-                log.warn(f"не удалось восстановить исходный config.json: {error}")
             log._write("")
             log._write(f"PASS={log.passed} FAIL={log.failed} SKIP={log.skipped}")
             log._write(f"RESULT {result}")

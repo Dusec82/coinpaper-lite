@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+import types
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,6 +56,82 @@ class Alpha12CheckTest(unittest.TestCase):
         self.assertEqual(self.script.xfce_applied_errors(expected, ["DP-1"]), [])
         self.assertTrue(
             self.script.xfce_applied_errors(expected, ["DP-1", "HDMI-1"]))
+
+    def test_snapshot_matches_ignores_absent_backup_monitor(self):
+        entry = {
+            "property": "/backdrop/screen0/monitorDP-1/workspace0/last-image",
+            "value": "/home/user/old.png",
+            "style_property": "/backdrop/screen0/monitorDP-1/workspace0/image-style",
+            "style": "5",
+        }
+        absent = {
+            "property": "/backdrop/screen0/monitorHDMI-1/workspace0/last-image",
+            "value": None,
+            "style_property": "/backdrop/screen0/monitorHDMI-1/workspace0/image-style",
+            "style": None,
+        }
+        self.assertTrue(self.script.snapshot_matches([entry], [entry, absent]))
+        self.assertFalse(self.script.snapshot_matches(
+            [entry], [entry, dict(absent, value="/home/user/other.png")]))
+        self.assertFalse(self.script.snapshot_matches(
+            [entry], [dict(entry, value="/home/user/changed.png")]))
+
+    def test_finalize_config_and_restore_error(self):
+        class FakeLog:
+            def __init__(self):
+                self.failed = 0
+                self.failures = []
+                self.infos = []
+
+            def fail(self, message):
+                self.failed += 1
+                self.failures.append(message)
+
+            def info(self, message):
+                self.infos.append(message)
+
+            def ok(self, message):
+                pass
+
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            paths = types.SimpleNamespace(
+                lite=base / "bin/coinpaper-lite",
+                data_dir=base / "app",
+                config_dir=base / "config",
+                config_file=base / "config/config.json",
+            )
+            paths.lite.parent.mkdir(parents=True)
+            paths.lite.write_text("#!/bin/sh\n")
+            paths.data_dir.mkdir()
+            paths.config_dir.mkdir()
+            paths.config_file.write_text("{}\n")
+            log = FakeLog()
+            self.assertEqual(
+                self.script.finalize_check(log, paths, "absent", "PASS"),
+                "PASS")
+            self.assertFalse(log.failures)
+            self.assertTrue(paths.config_file.is_file())
+            self.assertTrue(any("config.json создан проверкой" in text
+                                for text in log.infos))
+
+            paths.lite.unlink()
+            paths.data_dir.rmdir()
+            log = FakeLog()
+            self.assertEqual(
+                self.script.finalize_check(log, paths, "absent", "PASS"),
+                "PASS")
+            self.assertFalse(paths.config_file.exists())
+
+            paths.config_file.mkdir(parents=True)
+            log = FakeLog()
+            self.assertEqual(
+                self.script.finalize_check(
+                    log, paths, (b"old", 0o644), "PASS"),
+                "FAIL")
+            self.assertTrue(log.failures)
+            self.assertIn("не удалось восстановить исходный config.json",
+                          log.failures[0])
 
 
 if __name__ == "__main__":
