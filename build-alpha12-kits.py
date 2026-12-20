@@ -68,7 +68,9 @@ def xfce_files():
 def mate_files():
     return {
         ARCHIVE_NAME: archive_bytes(ARCHIVE_NAME),
-        "README.ru.md": (ROOT / "MATE-CHECKLIST.ru.md").read_bytes(),
+        "README.ru.md": (ROOT / "README.mate-alpha12-check.ru.md").read_bytes(),
+        "CHECKLIST.ru.md": (ROOT / "MATE-CHECKLIST.ru.md").read_bytes(),
+        "mate-alpha12-check.py": (ROOT / "mate-alpha12-check.py").read_bytes(),
     }
 
 
@@ -80,7 +82,8 @@ def build():
         f"Coinpaper-Lite-XFCE-{LABEL}-Test.zip",
         xfce_files(), executable=("xfce-alpha12-check.py",))
     mate, mate_count = write_kit(
-        f"Coinpaper-Lite-MATE-{LABEL}-Test.zip", mate_files())
+        f"Coinpaper-Lite-MATE-{LABEL}-Test.zip",
+        mate_files(), executable=("mate-alpha12-check.py",))
     return (xfce, xfce_count, mate, mate_count)
 
 
