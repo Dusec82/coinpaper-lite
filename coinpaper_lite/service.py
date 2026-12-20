@@ -255,7 +255,7 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
                 raise ServiceError(
                     f"wallpaper backup belongs to desktop {backup['desktop']!r}, "
                     f"but current adapter is {adapter.name!r}; restore the wallpaper "
-                    "on the previous desktop or remove backup.json before switching")
+                    "in the previous desktop session before switching")
         snapshot, quote_info, city, render_info, _ = _prepare(
             config, paths, offline=offline, env=env, clock=clock, settle_ms=settle_ms)
         temp_dir = render_info.pop("_temp_dir", None)

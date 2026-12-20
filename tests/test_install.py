@@ -351,7 +351,7 @@ class InstallTest(unittest.TestCase):
             args = [str(item) for item in command]
             calls.append(args)
             if "-m" in args and "venv" in args:
-                python = venv / "bin/python3"
+                python = Path(args[-1]) / "bin/python3"
                 python.parent.mkdir(parents=True)
                 python.write_text("#!/bin/sh\n")
                 python.chmod(0o755)
@@ -742,13 +742,14 @@ class InstallTest(unittest.TestCase):
             args = [str(item) for item in command]
             if "-m" in args and "venv" in args:
                 attempts["count"] += 1
+                target = Path(args[-1])
                 if attempts["count"] == 1:
-                    (venv / "bin").mkdir(parents=True)
-                    (venv / "bin/python").write_text("partial")
-                    (venv / "leftover").write_text("leftover")
+                    (target / "bin").mkdir(parents=True)
+                    (target / "bin/python").write_text("partial")
+                    (target / "leftover").write_text("leftover")
                     return subprocess.CompletedProcess(args, 1, stderr="ensurepip failed")
-                (venv / "bin").mkdir(parents=True)
-                python = venv / "bin/python3"
+                (target / "bin").mkdir(parents=True)
+                python = target / "bin/python3"
                 python.write_text("#!/bin/sh\n")
                 python.chmod(0o755)
                 return subprocess.CompletedProcess(args, 0)
@@ -766,6 +767,61 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(python, venv / "bin/python3")
         self.assertTrue(managed)
         self.assertTrue((venv / installer.VENV_MARKER).is_file())
+
+    def test_failed_venv_creation_preserves_foreign_files_in_preexisting_dir(self):
+        venv = self.base / "existing-venv"
+        venv.mkdir()
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                target = Path(args[-1])
+                (target / "bin").mkdir(parents=True, exist_ok=True)
+                (target / "bin/python").write_text("partial")
+                (venv / "foreign.txt").write_text("keep")
+                return subprocess.CompletedProcess(args, 1, stderr="ensurepip failed")
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(installer.InstallError):
+                installer.setup_venv(self.env, venv, output=lambda message: None)
+        self.assertEqual((venv / "foreign.txt").read_text(), "keep")
+        self.assertEqual(list(self.base.glob("." + venv.name + ".*")), [])
+
+    def test_venv_creation_commits_into_preexisting_empty_directory(self):
+        venv = self.base / "empty-venv"
+        venv.mkdir()
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(installer.subprocess, "run", side_effect=fake_run), \
+                patch.object(
+                    installer, "probe_python",
+                    return_value=(True, installer.PYSIDE_VERSION, "6.12.1", None)):
+            python, managed = installer.setup_venv(
+                self.env, venv, output=lambda message: None)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        self.assertTrue((venv / installer.VENV_MARKER).is_file())
+
+    def test_rollback_failure_is_reported(self):
+        with patch.object(installer, "_restore_path", return_value="rollback boom"), \
+                patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
+            with self.assertRaises(OSError) as raised:
+                installer.install(self.env, python=sys.executable,
+                                  output=lambda message: None)
+        self.assertIn("rollback failed", str(raised.exception))
+        self.assertIn("rollback boom", str(raised.exception))
 
     def test_install_apply_skipped_is_reported_as_failure(self):
         self.paths.state_dir.mkdir(parents=True, exist_ok=True)

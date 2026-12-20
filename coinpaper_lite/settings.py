@@ -117,6 +117,7 @@ def _snapshot_files(paths):
 
 
 def _restore_files(snapshot):
+    errors = []
     for path, saved in snapshot.items():
         try:
             if saved is None:
@@ -125,8 +126,9 @@ def _restore_files(snapshot):
             else:
                 data, mode = saved
                 atomic_write(path, data, mode=mode)
-        except OSError:
-            pass
+        except OSError as error:
+            errors.append(f"{path}: {error}")
+    return errors
 
 
 def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
@@ -141,8 +143,12 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
     try:
         save(paths, config)
         service_file, timer_file = write_units(paths, config, chosen, env)
-    except BaseException:
-        _restore_files(snapshot)
+    except BaseException as error:
+        rollback_errors = _restore_files(snapshot)
+        if rollback_errors:
+            raise SettingsError(
+                f"cannot save settings: {error}; rollback failed: "
+                + "; ".join(rollback_errors)) from error
         raise
     result = {
         "config": config,
@@ -154,6 +160,7 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
     }
     if systemctl:
         timer_was_enabled, _ = _systemctl(["is-enabled", "coinpaper-lite.timer"], env)
+        timer_was_active, _ = _systemctl(["is-active", "coinpaper-lite.timer"], env)
         steps = (
             ("reloaded", ["daemon-reload"]),
             ("enabled", ["enable", "coinpaper-lite.timer"]),
@@ -161,7 +168,13 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
         )
         failed_step = None
         failure = None
+        enable_attempted = False
+        restart_attempted = False
         for key, args in steps:
+            if key == "enabled":
+                enable_attempted = True
+            elif key == "restarted":
+                restart_attempted = True
             ok, error = _systemctl(args, env)
             result["systemd"][key] = ok
             if not ok:
@@ -170,16 +183,23 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
                 failure = error
                 break
         if failure is not None:
-            _restore_files(snapshot)
-            rollback_errors = []
+            rollback_errors = _restore_files(snapshot)
             if result["systemd"]["reloaded"]:
-                if result["systemd"]["enabled"] and not timer_was_enabled:
+                if not timer_was_enabled and enable_attempted:
                     ok, error = _systemctl(["disable", "coinpaper-lite.timer"], env)
                     if not ok:
                         rollback_errors.append("disable: " + str(error))
+                if not timer_was_active and restart_attempted:
+                    ok, error = _systemctl(["stop", "coinpaper-lite.timer"], env)
+                    if not ok:
+                        rollback_errors.append("stop: " + str(error))
                 ok, error = _systemctl(["daemon-reload"], env)
                 if not ok:
                     rollback_errors.append("daemon-reload: " + str(error))
+                if timer_was_active:
+                    ok, error = _systemctl(["start", "coinpaper-lite.timer"], env)
+                    if not ok:
+                        rollback_errors.append("start: " + str(error))
             message = (
                 f"systemd timer update failed at {failed_step}: {failure}; "
                 "configuration and units restored")

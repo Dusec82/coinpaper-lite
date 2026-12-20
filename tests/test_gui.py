@@ -169,6 +169,8 @@ class SettingsTest(unittest.TestCase):
             calls.append(list(args))
             if args == ["is-enabled", "coinpaper-lite.timer"]:
                 return False, "disabled"
+            if args == ["is-active", "coinpaper-lite.timer"]:
+                return False, "inactive"
             if args == ["restart", "coinpaper-lite.timer"]:
                 return False, "restart failed"
             return True, None
@@ -184,9 +186,29 @@ class SettingsTest(unittest.TestCase):
                     systemctl=True, apply=True)
         run_apply.assert_not_called()
         self.assertIn(["is-enabled", "coinpaper-lite.timer"], calls)
+        self.assertIn(["is-active", "coinpaper-lite.timer"], calls)
         self.assertIn(["disable", "coinpaper-lite.timer"], calls)
+        self.assertIn(["stop", "coinpaper-lite.timer"], calls)
         self.assertLess(calls.index(["disable", "coinpaper-lite.timer"]),
                         len(calls) - 1 - calls[::-1].index(["daemon-reload"]))
+
+    def test_restore_errors_are_not_suppressed(self):
+        directory = self.base / "directory-as-file"
+        directory.mkdir()
+        errors = settings._restore_files({directory: (b"data", 0o644)})
+        self.assertTrue(errors)
+        save(self.paths, make_config(scene="Landscape", city="Moscow"))
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        with patch.object(settings, "write_units", side_effect=OSError("disk full")), \
+                patch.object(settings, "_restore_files", return_value=["config: denied"]):
+            with self.assertRaises(settings.SettingsError) as raised:
+                settings.save_settings(
+                    self.env, make_config(scene="Zen", city="Moscow"),
+                    launcher=launcher, systemctl=False, apply=False)
+        self.assertIn("rollback failed", str(raised.exception))
+        self.assertIn("config: denied", str(raised.exception))
 
     def test_settings_command_is_registered(self):
         parser = build_parser()
