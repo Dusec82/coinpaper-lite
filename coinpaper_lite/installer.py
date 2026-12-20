@@ -183,13 +183,10 @@ def _is_managed_package(target_dir):
         if path.is_symlink() or not path.is_file():
             return False
     metadata = _read_install_metadata(target_dir)
-    if metadata is not None:
-        return isinstance(metadata.get("version"), str) and bool(metadata["version"].strip())
-    try:
-        marker_text = marker.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    if metadata is None:
         return False
-    return "Coinpaper Lite" in marker_text and "__version__" in marker_text
+    version = metadata.get("version")
+    return isinstance(version, str) and bool(version.strip())
 
 
 def _is_owned_unit(path, *, timer=False):
@@ -601,8 +598,19 @@ def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, out
             # Stop the timer before restoring the wallpaper. The operation
             # lock also prevents a timer/manual apply from starting between
             # restore and removal.
-            if not no_systemctl and [path for path, _ in owned_units]:
-                _systemctl(["disable", "--now", "coinpaper-lite.timer"], env)
+            owned_timer = any(timer for _, timer in owned_units)
+            if not no_systemctl and owned_timer:
+                stopped = _systemctl(["disable", "--now", "coinpaper-lite.timer"], env)
+                if stopped is None or stopped.returncode != 0:
+                    if stopped is None:
+                        detail = "systemctl is unavailable"
+                    else:
+                        detail = (stopped.stderr or stopped.stdout).strip()
+                        if not detail:
+                            detail = f"systemctl exited with {stopped.returncode}"
+                    output("coinpaper-lite: error: cannot stop coinpaper-lite.timer: "
+                           + detail)
+                    return 1
             if service.backup_path(paths).exists():
                 try:
                     record = service.restore_locked(paths, env=env)

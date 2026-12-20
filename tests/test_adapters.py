@@ -527,6 +527,27 @@ config.write_text(text)
         self.assertIn("BgColor=#abcdef", restored)
         self.assertIn("[Extra]\nkept=1", restored)
 
+    def test_restore_preserves_settings_symlink(self):
+        real = self.base / "real-settings.conf"
+        real.write_text(
+            "[Desktop]\nWallpaper=/old/original.png\n"
+            "WallpaperMode=centered\n")
+        self.config.parent.mkdir(parents=True)
+        self.config.symlink_to(real)
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            adapter.apply(image)
+            real.write_text(real.read_text() + "FgColor=#ffffff\n")
+            adapter.restore(backup)
+        self.assertTrue(self.config.is_symlink())
+        restored = real.read_text()
+        self.assertIn("Wallpaper=/old/original.png", restored)
+        self.assertIn("WallpaperMode=centered", restored)
+        self.assertIn("FgColor=#ffffff", restored)
+
     def test_restore_legacy_backup_preserves_user_settings(self):
         original = (
             b"[Desktop]\nWallpaper=/old/original.png\n"

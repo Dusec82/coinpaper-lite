@@ -551,15 +551,24 @@ class LxqtAdapter:
             raise AdapterError("backup has no LXQt wallpaper state")
         original_exists = bool(state.get("exists"))
         desired_keys = self._backup_wallpaper_keys(state)
-        config_exists = self.config_file.is_file()
+        config_link = self.config_file.is_symlink()
+        if config_link:
+            try:
+                config_path = self.config_file.resolve()
+            except (OSError, RuntimeError) as error:
+                raise AdapterError(
+                    "cannot resolve LXQt wallpaper settings: " + str(error)) from None
+        else:
+            config_path = self.config_file
+        config_exists = config_path.is_file()
         if config_exists:
             try:
-                current_text = self.config_file.read_text(encoding="utf-8")
+                current_text = config_path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError) as error:
                 raise AdapterError(
                     "cannot read LXQt wallpaper settings: " + str(error)) from None
         else:
-            if self.config_file.exists():
+            if config_path.exists() or (self.config_file.exists() and not config_link):
                 raise AdapterError("LXQt wallpaper settings path is not a regular file")
             current_text = ""
         target_text = self._edit_wallpaper_settings(current_text, desired_keys)
@@ -572,20 +581,24 @@ class LxqtAdapter:
             _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper])
         try:
             if remove_file:
-                self.config_file.unlink(missing_ok=True)
-                if self.config_file.exists():
+                config_path.unlink(missing_ok=True)
+                if config_path.exists():
                     raise AdapterError("LXQt settings file could not be removed")
+                if config_link and not self.config_file.is_symlink():
+                    raise AdapterError("LXQt settings symlink was not preserved")
                 return
             if not config_exists or target_text != current_text or wallpaper:
                 mode = 0o644
                 if config_exists:
                     try:
-                        mode = self.config_file.stat().st_mode & 0o777
+                        mode = config_path.stat().st_mode & 0o777
                     except OSError:
                         pass
-                atomic_write(self.config_file, target_text.encode("utf-8"), mode=mode)
-            if self.config_file.read_text(encoding="utf-8") != target_text:
+                atomic_write(config_path, target_text.encode("utf-8"), mode=mode)
+            if config_path.read_text(encoding="utf-8") != target_text:
                 raise AdapterError("LXQt settings were not restored")
+            if config_link and not self.config_file.is_symlink():
+                raise AdapterError("LXQt settings symlink was not preserved")
         except OSError as error:
             raise AdapterError(
                 "cannot restore LXQt settings: " + str(error)) from None

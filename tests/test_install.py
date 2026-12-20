@@ -416,6 +416,29 @@ class InstallTest(unittest.TestCase):
         self.assertIn("refusing to remove", removed.stderr)
         self.assertEqual(foreign.read_text(), "keep")
 
+    def test_source_tree_is_not_treated_as_installed_package(self):
+        self.data_dir.mkdir(parents=True)
+        package = self.data_dir / "coinpaper_lite"
+        package.mkdir()
+        init = package / "__init__.py"
+        init.write_text(
+            '"""Coinpaper Lite: source checkout."""\n'
+            '__version__ = "0.1.0-alpha.11"\n')
+        wrapper = self.data_dir / "coinpaper-lite"
+        wrapper.write_text("#!/usr/bin/env python3\n")
+        marker = self.data_dir / "source-marker.txt"
+        marker.write_text("keep")
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to replace", result.stderr)
+        removed = self.run_install("--uninstall", "--no-systemctl")
+        self.assertEqual(removed.returncode, 1)
+        self.assertIn("refusing to remove", removed.stderr)
+        self.assertEqual(marker.read_text(), "keep")
+        self.assertEqual(init.read_text().splitlines()[0],
+                         '"""Coinpaper Lite: source checkout."""')
+        self.assertTrue(wrapper.is_file())
+
     def test_update_preserves_foreign_old_and_uses_unique_backup(self):
         result = self.run_install("--python", sys.executable)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -527,6 +550,52 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(any("another apply is running" in line for line in output))
         self.assertTrue(self.data_dir.exists())
         self.assertTrue((self.units / "coinpaper-lite.service").exists())
+
+    def test_uninstall_aborts_if_timer_cannot_stop(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        fake = self.base / "bin"
+        fake.mkdir()
+        script = fake / "systemctl"
+        script.write_text("#!/bin/sh\necho stop-failed >&2\nexit 1\n")
+        script.chmod(0o755)
+        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"])
+        output = []
+        with environ(self.env):
+            removed = installer.uninstall(
+                env, no_systemctl=False, output=output.append)
+        self.assertEqual(removed, 1)
+        self.assertTrue(any("cannot stop coinpaper-lite.timer" in line
+                            for line in output))
+        self.assertTrue(self.data_dir.exists())
+        self.assertTrue((self.units / "coinpaper-lite.service").exists())
+        self.assertTrue((self.units / "coinpaper-lite.timer").exists())
+
+    def test_uninstall_does_not_disable_foreign_timer(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        timer = self.units / "coinpaper-lite.timer"
+        timer.write_text(
+            "[Unit]\nDescription=Foreign timer\n[Timer]\n"
+            "OnCalendar=hourly\nUnit=other.service\n")
+        fake = self.base / "bin"
+        fake.mkdir()
+        log = self.base / "systemctl.log"
+        script = fake / "systemctl"
+        script.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(log) + "\"\n")
+        script.chmod(0o755)
+        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"])
+        output = []
+        with environ(self.env):
+            removed = installer.uninstall(
+                env, no_systemctl=False, output=output.append)
+        self.assertEqual(removed, 0)
+        calls = log.read_text().splitlines() if log.exists() else []
+        self.assertFalse(any("disable" in line for line in calls))
+        self.assertTrue(timer.is_file())
+        self.assertIn("Foreign timer", timer.read_text())
+        self.assertFalse(self.data_dir.exists())
 
 
 if __name__ == "__main__":
