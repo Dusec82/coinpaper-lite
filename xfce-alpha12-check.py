@@ -642,15 +642,20 @@ def stage_timer(log, paths, timeout):
     run_lite(log, paths, "init", "--interval", "1")
     run_lite(log, paths, "units")
     run(["systemctl", "--user", "daemon-reload"], log)
-    for state, expected in (("is-enabled", "enabled"), ("is-active", "active")):
-        result = capture(["systemctl", "--user", state, "coinpaper-lite.timer"])
-        value = (result.stdout or result.stderr).strip()
-        if result.returncode != 0 or expected not in value:
-            raise CheckError(
-                f"systemctl --user {state} coinpaper-lite.timer: {value!r}")
-        log.ok(f"таймер: {state} = {value}")
+    result = capture(["systemctl", "--user", "is-enabled", "coinpaper-lite.timer"])
+    value = (result.stdout or result.stderr).strip()
+    if result.returncode != 0 or "enabled" not in value:
+        raise CheckError(
+            f"systemctl --user is-enabled coinpaper-lite.timer: {value!r}")
+    log.ok(f"таймер: is-enabled = {value}")
     before = len(stats_records(paths.stats))
     run(["systemctl", "--user", "restart", "coinpaper-lite.timer"], log)
+    result = capture(["systemctl", "--user", "is-active", "coinpaper-lite.timer"])
+    value = (result.stdout or result.stderr).strip()
+    if result.returncode != 0 or "active" not in value:
+        raise CheckError(
+            f"systemctl --user is-active coinpaper-lite.timer: {value!r}")
+    log.ok(f"таймер: is-active = {value}")
     record = wait_for_cycle(log, paths, before, timeout)
     config = read_config(paths)
     if (record.get("scene"), record.get("symbol"), record.get("period")) != (
