@@ -17,6 +17,8 @@ def package_files():
     yield ROOT / "LICENSE", "LICENSE"
     yield ROOT / "README.md", "README.md"
     yield ROOT / "README.ru.md", "README.ru.md"
+    yield ROOT / "CHANGELOG.md", "CHANGELOG.md"
+    yield ROOT / "CHANGELOG.ru.md", "CHANGELOG.ru.md"
     yield ROOT / "install.py", "install.py"
     yield ROOT / "install.sh", "install.sh"
     yield ROOT / "uninstall.sh", "uninstall.sh"

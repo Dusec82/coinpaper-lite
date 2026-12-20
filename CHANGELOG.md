@@ -1,0 +1,61 @@
+# Coinpaper Lite 0.1.0-alpha.12 — changes since 0.1.0-alpha.11
+
+## Core
+
+- Integration of the stable Coinpaper Core v0.1.1 is performed after its
+  publication; the exact bundled revision is recorded in
+  `coinpaper_lite/core/origin.json` and `core.lock`.
+
+## Installation, update and removal
+
+- Application updates replace the installed package atomically, use unique
+  staging directories and roll back on failure without deleting unrelated files.
+- App, user unit and virtualenv ownership is verified before removal; foreign
+  units are not disabled and uninstall aborts if the timer cannot be stopped.
+- The installer-managed virtualenv is kept on uninstall by default and its path
+  and size are printed. `--purge` does not remove it. Only `--remove-venv`
+  removes it, after a warning, explicit confirmation and checks of the marker,
+  canonical absolute path, symlinks and protected home/system directories.
+  `--keep-venv` remains compatible; combining it with `--remove-venv` is an
+  error.
+- Partial and tainted virtualenvs are preserved and reused on retry; virtualenv
+  scripts use the final absolute path; relative `--python` and `--venv-dir`
+  arguments are made absolute.
+- `desktop=auto` no longer freezes the detected desktop in generated units;
+  `units` uses the installed launcher; a skipped first `--apply` is reported as
+  a failure.
+
+## Files, symlinks and rollback
+
+- Atomic writes replace a final symlink instead of following it, so foreign
+  target files and their permissions stay untouched; symlinked config, state and
+  cache directories are rejected; settings rollback restores symlink paths.
+- LXQt restore preserves the user configuration and `settings.conf` symlink
+  semantics and refuses unsafe symlink changes; backups from another desktop
+  are rejected.
+- Wallpaper restore, systemd rollback and unknown service states are handled
+  more safely; partial failures keep the backup and report rollback errors.
+
+## Reliability and limits
+
+- A corrupt `last.json` is ignored during apply and reported as `last_error` in
+  `status`; an invalid `backup.json` is reported with its path and kept for
+  safety.
+- `stats.jsonl` rotates to `stats.jsonl.1` at 1 MiB; stats write failures do not
+  break apply/restore; `stats summary` reads both files.
+- Frame area is limited to `7680×4320` pixels.
+- SQLite errors in the offline city index are reported as user-facing
+  configuration errors.
+
+## Live checks and tests
+
+- Added a short Linux Mint XFCE check script and kit builder for alpha.12:
+  update from alpha.11, settings preservation, scene/asset/period changes,
+  timer, uninstall, default virtualenv preservation and wallpaper restore.
+- Added a separate Linux Mint MATE live-check checklist.
+- Extended XFCE script: missing/unlisted SHA256SUMS is an error, pre-existing
+  `current.png` in the backup no longer causes a false failure, and uninstall
+  expectations follow the new default virtualenv behavior.
+- Added regression tests for symlink safety, damaged state, stats rotation and
+  nonfatal writing, frame area, city-index errors, installer ownership and
+  partial virtualenv recovery.

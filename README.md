@@ -1,6 +1,6 @@
-# Coinpaper Lite · 0.1.0-alpha.11
+# Coinpaper Lite · 0.1.0-alpha.12
 
-[Русский](README.ru.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since alpha.11](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -35,7 +35,7 @@ manual verification; see [limits](#limits-and-testing).
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.11.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-alpha.12.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -255,72 +255,40 @@ totals. Exit codes are 0 for PASS, 1 for FAIL and 2 for INCOMPLETE (skipped
 checks). When `../coinpaper-core` is present, it is mounted read-only inside
 the sandbox for the Core delivery tests.
 
-### Extended XFCE live check
+### Short XFCE live check for alpha.12
 
-The portable kit `dist/Coinpaper-Lite-XFCE-alpha11-Test.zip` contains:
+The portable kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for
+the short Linux Mint XFCE hardware check. It is built with
+`python3 -B build-alpha12-kits.py` after the final alpha.12 archive exists.
+The kit contains:
 
-- `coinpaper-lite-0.1.0-alpha.11.zip` — the application archive;
-- `xfce-extended-test.py` — the extended check script;
+- `coinpaper-lite-0.1.0-alpha.12.zip` — the application archive under test;
+- `coinpaper-lite-0.1.0-alpha.11.zip` — the preserved alpha.11 baseline archive;
+- `xfce-alpha12-check.py` — the short check script;
 - `SHA256SUMS` — checksums of the kit files;
-- `README.ru.md` — the Russian test instruction.
+- `README.ru.md` — the instruction from `README.xfce-alpha12-check.ru.md`.
 
-Build it locally with `python3 -B build-xfce-kit.py`. Copy the kit ZIP to the
-XFCE machine, unpack it into one directory, for example
-`~/Coinpaper-Lite-XFCE-Test/`, and verify `sha256sum -c SHA256SUMS` there. The
-script looks for the archive in `~/Coinpaper-Lite-XFCE-Test/`, the home
-directory, its own directory and the current directory; pass another path with
-`--archive`.
+The script checks update from alpha.11, preservation of user settings and
+`backup.json`, changing every scene, asset and period, timer operation,
+uninstall, default virtualenv preservation and restoration of the original
+wallpapers. Multi-monitor, scaling, sleep and reboot tests are not included in
+the short kit.
 
-If another version (for example alpha.9) is installed, remove it first:
-
-```sh
-~/.local/bin/coinpaper-lite uninstall
-```
-
-Then run the check as the desktop user in an XFCE session:
+Before running, remove an installed Lite with
+`~/.local/bin/coinpaper-lite uninstall`, unpack the kit, verify
+`sha256sum -c SHA256SUMS`, and in an XFCE session run:
 
 ```sh
-cd ~/Coinpaper-Lite-XFCE-Test
-python3 -B xfce-extended-test.py
+python3 -B xfce-alpha12-check.py
 ```
 
-If the archive is elsewhere:
-`python3 -B xfce-extended-test.py --archive /path/to/coinpaper-lite-0.1.0-alpha.11.zip`.
+The script finds the archives next to itself and writes the log to
+`~/coinpaper-lite-xfce-alpha12-check.log`. See
+`README.xfce-alpha12-check.ru.md` for the detailed sequence.
 
-Sequence:
-
-1. Start with one active monitor. The script checks the environment, requires
-   exactly one active monitor for the fresh installation, installs alpha.11 and
-   saves the original wallpaper.
-2. In the settings window set the interval to 1 minute (if it is already 1,
-   change the scene), click “Save and apply” and close the window.
-3. Connect the second monitor after installation and press Enter. If it has no
-   backdrop properties yet, the script waits for the next timer cycle, verifies
-   its `current.png` properties and that `backup.json` reserves its original
-   state, then asks you to confirm visibility on both screens.
-4. During the scaling check, change the scale in XFCE display or appearance
-   settings. The script compares only scaling signals: `/Gdk/WindowScalingFactor`,
-   `/Xft/DPI` and the XRandR Transform of connected outputs. Monitor connection,
-   output order, resolution or refresh changes are not counted as scaling.
-   Confirm that the wallpaper is visible. If scaling cannot be determined
-   reliably, the script records SKIP (UNVERIFIED) with the reason.
-5. Disconnect the second monitor and confirm the wallpaper remains visible on
-   the first one; reconnect it and confirm visibility on both screens and that
-   the backup was preserved.
-6. The script suspends the computer; wake it and confirm that the wallpaper is
-   visible and the quote data updated — the time and price are new, not the
-   previous ones.
-7. The script requests a reboot. After logging back into XFCE, open a terminal
-   in the same directory and run the same command
-   `python3 -B xfce-extended-test.py` again.
-8. The script detects the new boot, checks the timer cycle and data update,
-   then uninstalls alpha.11 and restores the previous wallpapers, explicitly
-   checking both monitors when two are active.
-
-Do not delete `~/coinpaper-lite-xfce-extended.state.json` between reboots: the
-script resumes from it. The log is written to
-`~/coinpaper-lite-xfce-extended.log`; copy that file from the test machine for
-the report.
+For Linux Mint MATE there is a separate manual checklist,
+[MATE-CHECKLIST.ru.md](MATE-CHECKLIST.ru.md), included in
+`dist/Coinpaper-Lite-MATE-alpha12-Test.zip`.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
