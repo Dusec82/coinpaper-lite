@@ -1,5 +1,6 @@
 """Desktop wallpaper adapters with explicit backup and restore."""
 import base64
+import binascii
 import os
 from pathlib import Path
 import re
@@ -317,7 +318,9 @@ class XfceAdapter:
 
 
 class LxqtAdapter:
-    """Use pcmanfm-qt to set the wallpaper and snapshot its settings file."""
+    """Use pcmanfm-qt to set the wallpaper and preserve unrelated settings."""
+    WALLPAPER_PREFIX = "wallpaper"
+
     def __init__(self, env=None):
         self.name = "lxqt"
         self.env = os.environ if env is None else env
@@ -334,7 +337,30 @@ class LxqtAdapter:
             value = value[1:-1]
         return value or None
 
-    def _system_wallpaper(self):
+    @classmethod
+    def _wallpaper_key_fields(cls, text):
+        fields = []
+        seen = set()
+        section = None
+        for raw in text.splitlines():
+            line = raw.strip()
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip().lower()
+                continue
+            if section != "desktop" or not line or line[0] in "#;":
+                continue
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            lower = key.lower()
+            if not key or not lower.startswith(cls.WALLPAPER_PREFIX) or lower in seen:
+                continue
+            fields.append({"key": key, "value": value.strip()})
+            seen.add(lower)
+        return fields
+
+    def _system_config_path(self):
         dirs = self.env.get("XDG_CONFIG_DIRS") or "/etc/xdg"
         for entry in dirs.split(":"):
             if not entry or not os.path.isabs(entry):
@@ -342,57 +368,227 @@ class LxqtAdapter:
             path = Path(entry) / "pcmanfm-qt/lxqt/settings.conf"
             try:
                 if path.is_file():
-                    return self._wallpaper_from(path.read_bytes())
+                    return path
             except OSError:
                 continue
         return None
 
+    def _system_config_text(self):
+        path = self._system_config_path()
+        if path is None:
+            return None
+        try:
+            return path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    def _system_wallpaper(self):
+        path = self._system_config_path()
+        if path is None:
+            return None
+        try:
+            return self._wallpaper_from(path.read_bytes())
+        except OSError:
+            return None
+
     def capture_backup(self):
         if self.config_file.is_file():
-            content = self.config_file.read_bytes()
+            try:
+                text = self.config_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise AdapterError(
+                    "cannot read LXQt wallpaper settings: " + str(error)) from None
             return {
+                "format": 2,
                 "exists": True,
-                "content": base64.b64encode(content).decode("ascii"),
-                "wallpaper": self._wallpaper_from(content),
+                "wallpaper": self._wallpaper_from(text.encode("utf-8")),
+                "wallpaper_keys": self._wallpaper_key_fields(text),
             }
         if self.config_file.exists():
             raise AdapterError("LXQt wallpaper settings path is not a regular file")
-        return {"exists": False, "content": None, "wallpaper": self._system_wallpaper()}
+        system_text = self._system_config_text()
+        keys = self._wallpaper_key_fields(system_text) if system_text is not None else []
+        return {
+            "format": 2,
+            "exists": False,
+            "wallpaper": self._system_wallpaper(),
+            "wallpaper_keys": keys,
+        }
 
     def apply(self, image):
         _run(["pcmanfm-qt", "--set-wallpaper=" + str(Path(image).resolve())])
 
-    def restore(self, state):
+    def _backup_wallpaper_keys(self, state):
+        keys = state.get("wallpaper_keys")
+        if keys is not None:
+            if not isinstance(keys, list):
+                raise AdapterError("backup has invalid LXQt wallpaper keys")
+            result = []
+            seen = set()
+            for item in keys:
+                if (not isinstance(item, dict)
+                        or not isinstance(item.get("key"), str)
+                        or not isinstance(item.get("value"), str)):
+                    raise AdapterError("backup has invalid LXQt wallpaper key")
+                key = item["key"].strip()
+                value = item["value"]
+                if (not key or not key.lower().startswith(self.WALLPAPER_PREFIX)
+                        or "=" in key or any(char in key + value for char in "\r\n")):
+                    raise AdapterError("backup has invalid LXQt wallpaper key")
+                lower = key.lower()
+                if lower in seen:
+                    continue
+                result.append({"key": key, "value": value})
+                seen.add(lower)
+            return result
         if state.get("exists"):
-            content = base64.b64decode(state["content"])
-            atomic_write(self.config_file, content, mode=0o644)
-            wallpaper = state.get("wallpaper")
-            if wallpaper:
-                try:
-                    _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper], check=False)
-                except AdapterError:
-                    # The settings snapshot still restores the wallpaper.
-                    pass
-                # The snapshot keeps every unrelated LXQt setting unchanged.
-                atomic_write(self.config_file, content, mode=0o644)
-            if self.config_file.read_bytes() != content:
-                raise AdapterError("LXQt settings were not restored")
+            content = state.get("content")
+            if not isinstance(content, str):
+                raise AdapterError("backup has no LXQt settings content")
+            try:
+                text = base64.b64decode(content).decode("utf-8")
+            except (ValueError, binascii.Error, UnicodeDecodeError) as error:
+                raise AdapterError(
+                    "backup has invalid LXQt settings content: " + str(error)) from None
+            return self._wallpaper_key_fields(text)
+        # Old backups of an initially absent settings.conf stored only the
+        # system wallpaper path. Recover what the system config still provides.
+        result = self._wallpaper_key_fields(self._system_config_text() or "")
+        wallpaper = state.get("wallpaper")
+        if isinstance(wallpaper, str) and wallpaper:
+            for item in result:
+                if item["key"].lower() == "wallpaper":
+                    item["value"] = wallpaper
+                    break
+            else:
+                result.append({"key": "Wallpaper", "value": wallpaper})
+        return result
+
+    @classmethod
+    def _edit_wallpaper_settings(cls, text, desired_keys):
+        desired = {}
+        for item in desired_keys:
+            lower = item["key"].lower()
+            if lower not in desired:
+                desired[lower] = item
+        lines = text.splitlines(keepends=True)
+        newline = "\r\n" if "\r\n" in text else "\n"
+        desktop_start = None
+        desktop_end = len(lines)
+        for index, raw in enumerate(lines):
+            stripped = raw.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                name = stripped[1:-1].strip().lower()
+                if desktop_start is not None:
+                    desktop_end = index
+                    break
+                if name == "desktop":
+                    desktop_start = index
+        if desktop_start is None:
+            if not desired:
+                return text
+            result = text
+            if result and not result.endswith(("\n", "\r")):
+                result += newline
+            if result and not result.endswith("\n"):
+                result += newline
+            added = "".join(
+                f"{item['key']}={item['value']}{newline}"
+                for item in desired.values())
+            return result + "[Desktop]" + newline + added
+        prefix = lines[:desktop_start + 1]
+        body = lines[desktop_start + 1:desktop_end]
+        suffix = lines[desktop_end:]
+        edited = []
+        handled = set()
+        for raw in body:
+            content = raw.rstrip("\r\n")
+            ending = raw[len(content):]
+            line = content.strip()
+            if line and line[0] not in "#;" and "=" in content:
+                key = content.split("=", 1)[0].strip()
+                lower = key.lower()
+                if lower.startswith(cls.WALLPAPER_PREFIX):
+                    item = desired.get(lower)
+                    if item is not None and lower not in handled:
+                        edited.append(f"{item['key']}={item['value']}{ending}")
+                        handled.add(lower)
+                    continue
+            edited.append(raw)
+        missing = [item for lower, item in desired.items()
+                   if lower not in handled]
+        if missing:
+            if edited:
+                if not edited[-1].endswith(("\n", "\r")):
+                    edited[-1] += newline
+            elif prefix and not prefix[-1].endswith(("\n", "\r")):
+                prefix[-1] += newline
+            for item in missing:
+                edited.append(f"{item['key']}={item['value']}{newline}")
+        return "".join(prefix + edited + suffix)
+
+    @classmethod
+    def _has_settings_beyond_wallpaper(cls, text):
+        section = None
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip().lower()
+                continue
+            if line[0] in "#;":
+                return True
+            if section == "desktop" and "=" in line:
+                key = line.split("=", 1)[0].strip().lower()
+                if key.startswith(cls.WALLPAPER_PREFIX):
+                    continue
+            return True
+        return False
+
+    def restore(self, state):
+        if not isinstance(state, dict):
+            raise AdapterError("backup has no LXQt wallpaper state")
+        original_exists = bool(state.get("exists"))
+        desired_keys = self._backup_wallpaper_keys(state)
+        config_exists = self.config_file.is_file()
+        if config_exists:
+            try:
+                current_text = self.config_file.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise AdapterError(
+                    "cannot read LXQt wallpaper settings: " + str(error)) from None
         else:
-            self.config_file.unlink(missing_ok=True)
             if self.config_file.exists():
-                raise AdapterError("LXQt settings file could not be removed")
-            wallpaper = state.get("wallpaper")
-            if wallpaper:
-                try:
-                    _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper], check=False)
-                except AdapterError:
-                    # The settings file is still absent as before.
-                    pass
-                # set-wallpaper may save a new user config; keep the original absence.
+                raise AdapterError("LXQt wallpaper settings path is not a regular file")
+            current_text = ""
+        target_text = self._edit_wallpaper_settings(current_text, desired_keys)
+        remove_file = (not original_exists
+                       and not self._has_settings_beyond_wallpaper(target_text))
+        wallpaper = (self._wallpaper_from(target_text.encode("utf-8"))
+                     if target_text else None)
+        if wallpaper:
+            # Propagate a command failure to the caller so the backup is kept.
+            _run(["pcmanfm-qt", "--set-wallpaper=" + wallpaper])
+        try:
+            if remove_file:
                 self.config_file.unlink(missing_ok=True)
                 if self.config_file.exists():
-                    raise AdapterError(
-                        "LXQt settings file could not be removed after restore")
+                    raise AdapterError("LXQt settings file could not be removed")
+                return
+            if not config_exists or target_text != current_text or wallpaper:
+                mode = 0o644
+                if config_exists:
+                    try:
+                        mode = self.config_file.stat().st_mode & 0o777
+                    except OSError:
+                        pass
+                atomic_write(self.config_file, target_text.encode("utf-8"), mode=mode)
+            if self.config_file.read_text(encoding="utf-8") != target_text:
+                raise AdapterError("LXQt settings were not restored")
+        except OSError as error:
+            raise AdapterError(
+                "cannot restore LXQt settings: " + str(error)) from None
 
 
 def adapter_for(desktop, env=None):

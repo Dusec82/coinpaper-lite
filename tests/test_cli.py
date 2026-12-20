@@ -142,6 +142,20 @@ class CliTest(unittest.TestCase):
         self.assertNotIn("Environment=", Path(lines[0]).read_text())
         self.assertIn("OnUnitActiveSec=11min", Path(lines[1]).read_text())
 
+    def test_units_command_default_uses_installed_wrapper(self):
+        self.assertEqual(self.cli("init", "--interval", "7").returncode, 0)
+        wrapper = Path(self.env["XDG_DATA_HOME"]) / "coinpaper-lite" / "coinpaper-lite"
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_text(
+            "#!/bin/sh\nexec '/opt/venv/bin/python3' -B coinpaper-lite.py \"$@\"\n")
+        wrapper.chmod(0o755)
+        result = self.cli("units", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = json.loads(result.stdout)
+        service_text = Path(paths["service"]).read_text()
+        self.assertIn("ExecStart=" + str(wrapper.resolve()) + " apply", service_text)
+        self.assertNotIn("coinpaper-lite.py", service_text)
+
 
 if __name__ == "__main__":
     unittest.main()

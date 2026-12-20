@@ -12,7 +12,7 @@ from .config import (ASSETS, DEFAULTS, DESKTOPS, LANGUAGES, PERIODS, SCENES,
 from .render import RenderError
 from .service import (ServiceError, apply_cycle, backup_path, render_preview,
                       restore, stats_summary, status)
-from .settings import SettingsError, normalize_settings
+from .settings import SettingsError, launcher_path, normalize_settings
 
 
 def _paths(env=None):
@@ -146,7 +146,7 @@ def command_units(args):
     if args.launcher:
         launcher = Path(args.launcher).expanduser().resolve()
     else:
-        launcher = Path(sys.argv[0]).resolve()
+        launcher = Path(launcher_path(os.environ)).expanduser().resolve()
     service, timer = write_units(paths, config, launcher)
     if args.json:
         _print_json({"service": str(service), "timer": str(timer)})

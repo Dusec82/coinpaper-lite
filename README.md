@@ -165,7 +165,7 @@ application.
 | Cinnamon | `org.cinnamon.desktop.background` `picture-uri` | Previous value |
 | MATE | `org.mate.background` `picture-filename` | Previous value |
 | XFCE | Every existing `/backdrop/.../last-image` property, plus a property for each active monitor from `xrandr --listmonitors` that has none, with `image-style` set to zoomed (5), creating missing properties; when the path is unchanged, the property is reset to an empty string first so xfdesktop reloads the overwritten image | Previous image path and style for each property; properties that did not exist before are removed on restore; when a monitor appears later, its existing values or absence are added to `backup.json` before the next apply |
-| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | The whole `pcmanfm-qt/lxqt/settings.conf` file, or the system wallpaper when the user file was absent; restore notifies the running desktop and restores the file or its absence |
+| LXQt | `pcmanfm-qt --set-wallpaper=FILE` | Wallpaper-related `[Desktop]` keys (`Wallpaper`, `WallpaperMode`, ...); other settings changed by the user are preserved. If `settings.conf` was initially absent, its absence is restored when no other user settings remain; restore notifies the running desktop through `pcmanfm-qt` |
 
 The same image is used for every monitor. Per-screen scenes and images are
 not part of this preliminary version. `detect_desktop` reads

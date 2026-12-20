@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 from pathlib import Path
@@ -327,7 +328,7 @@ for index, name in enumerate(names):
 
 class LxqtAdapterTest(unittest.TestCase):
     SCRIPT = """#!/usr/bin/env python3
-import os, sys
+import os, re, sys
 from pathlib import Path
 arg = sys.argv[1]
 if not arg.startswith("--set-wallpaper="):
@@ -338,7 +339,25 @@ with log.open("a") as stream:
     stream.write(wallpaper + "\\n")
 config = Path(os.environ["XDG_CONFIG_HOME"]) / "pcmanfm-qt/lxqt/settings.conf"
 config.parent.mkdir(parents=True, exist_ok=True)
-config.write_text("[Desktop]\\nWallpaper=" + wallpaper + "\\nWallpaperMode=zoom\\n")
+text = config.read_text() if config.exists() else ""
+if "[Desktop]" not in text:
+    if text and not text.endswith("\\n"):
+        text += "\\n"
+    text += "[Desktop]\\n"
+def set_key(text, key, value):
+    pattern = re.compile(r"(?im)^[ \\t]*" + re.escape(key) + r"[ \\t]*=[ \\t]*.*$")
+    line = key + "=" + value
+    if pattern.search(text):
+        return pattern.sub(line, text, count=1)
+    match = re.search(r"(?im)^\\[Desktop\\][ \\t]*\\r?\\n?", text)
+    pos = match.end() if match else len(text)
+    if pos and not text[:pos].endswith("\\n"):
+        text = text[:pos] + "\\n" + text[pos:]
+        pos += 1
+    return text[:pos] + line + "\\n" + text[pos:]
+text = set_key(text, "Wallpaper", wallpaper)
+text = set_key(text, "WallpaperMode", "zoom")
+config.write_text(text)
 """
 
     def setUp(self):
@@ -447,18 +466,88 @@ config.write_text("[Desktop]\\nWallpaper=" + wallpaper + "\\nWallpaperMode=zoom\
             with self.assertRaises(AdapterError):
                 LxqtAdapter(self.env).apply(self.base / "new.png")
 
-    def test_restore_without_command_restores_file(self):
+    def test_restore_without_command_raises_and_keeps_current_file(self):
         original = b"[Desktop]\nWallpaper=/old/original.png\n"
         self.config.parent.mkdir(parents=True)
         self.config.write_bytes(original)
         with environ(self.env):
             adapter = LxqtAdapter(self.env)
             backup = adapter.capture_backup()
+            self.config.write_text(
+                "[Desktop]\nWallpaper=/new/current.png\nWallpaperMode=zoom\n")
             env = dict(self.env, PATH=str(self.base / "empty"))
             (self.base / "empty").mkdir()
             with environ(env):
-                adapter.restore(backup)
-            self.assertEqual(self.config.read_bytes(), original)
+                with self.assertRaises(AdapterError):
+                    adapter.restore(backup)
+            self.assertIn("/new/current.png", self.config.read_text())
+
+    def test_restore_preserves_user_changes_to_other_settings(self):
+        original = (
+            b"[Desktop]\nWallpaper=/old/original.png\n"
+            b"WallpaperMode=centered\nBgColor=#000000\n\n"
+            b"[Extra]\nkeep=yes\n")
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(original)
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            adapter.apply(image)
+            text = self.config.read_text()
+            text = text.replace("BgColor=#000000", "BgColor=#123456")
+            text += "[View]\nuser=changed\n"
+            self.config.write_text(text)
+            adapter.restore(backup)
+        restored = self.config.read_text()
+        self.assertIn("Wallpaper=/old/original.png", restored)
+        self.assertIn("WallpaperMode=centered", restored)
+        self.assertIn("BgColor=#123456", restored)
+        self.assertIn("[Extra]\nkeep=yes", restored)
+        self.assertIn("[View]\nuser=changed", restored)
+        self.assertEqual(self.log.read_text().splitlines()[-1],
+                         "/old/original.png")
+
+    def test_restore_absent_config_keeps_user_settings(self):
+        image = self.base / "new.png"
+        image.write_bytes(b"png")
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            backup = adapter.capture_backup()
+            adapter.apply(image)
+            self.config.write_text(
+                "[Desktop]\nWallpaper=" + str(image.resolve()) + "\n"
+                "WallpaperMode=zoom\nBgColor=#abcdef\n\n"
+                "[Extra]\nkept=1\n")
+            adapter.restore(backup)
+        restored = self.config.read_text()
+        self.assertNotIn("Wallpaper=", restored)
+        self.assertNotIn("WallpaperMode=", restored)
+        self.assertIn("BgColor=#abcdef", restored)
+        self.assertIn("[Extra]\nkept=1", restored)
+
+    def test_restore_legacy_backup_preserves_user_settings(self):
+        original = (
+            b"[Desktop]\nWallpaper=/old/original.png\n"
+            b"WallpaperMode=centered\n")
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(original)
+        with environ(self.env):
+            adapter = LxqtAdapter(self.env)
+            legacy = {
+                "exists": True,
+                "content": base64.b64encode(original).decode("ascii"),
+                "wallpaper": "/old/original.png",
+            }
+            self.config.write_text(
+                "[Desktop]\nWallpaper=/new/current.png\n"
+                "WallpaperMode=zoom\nFgColor=#ffffff\n")
+            adapter.restore(legacy)
+        restored = self.config.read_text()
+        self.assertIn("Wallpaper=/old/original.png", restored)
+        self.assertIn("WallpaperMode=centered", restored)
+        self.assertIn("FgColor=#ffffff", restored)
 
 
 class DetectionTest(unittest.TestCase):

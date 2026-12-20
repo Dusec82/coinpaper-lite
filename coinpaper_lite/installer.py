@@ -156,6 +156,57 @@ def _marker_data(venv_path):
     return None
 
 
+def _read_install_metadata(target_dir):
+    path = Path(target_dir) / "install.json"
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return loaded if isinstance(loaded, dict) else None
+
+
+def _is_managed_package(target_dir):
+    target_dir = Path(target_dir)
+    if target_dir.is_symlink() or not target_dir.is_dir():
+        return False
+    metadata_path = target_dir / "install.json"
+    if metadata_path.is_symlink():
+        return False
+    package_dir = target_dir / "coinpaper_lite"
+    marker = package_dir / "__init__.py"
+    wrapper = target_dir / "coinpaper-lite"
+    if package_dir.is_symlink() or not package_dir.is_dir():
+        return False
+    for path in (marker, wrapper):
+        if path.is_symlink() or not path.is_file():
+            return False
+    metadata = _read_install_metadata(target_dir)
+    if metadata is not None:
+        return isinstance(metadata.get("version"), str) and bool(metadata["version"].strip())
+    try:
+        marker_text = marker.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "Coinpaper Lite" in marker_text and "__version__" in marker_text
+
+
+def _is_owned_unit(path, *, timer=False):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    if "Coinpaper Lite" not in text:
+        return False
+    if timer:
+        return "Unit=coinpaper-lite.service" in text
+    return "ExecStart=" in text
+
+
 def _write_marker(venv_path):
     marker = Path(venv_path) / VENV_MARKER
     marker.write_text(json.dumps(
@@ -272,22 +323,50 @@ def detect_resolution(env):
 
 
 def _swap_package(target, staging):
+    target = Path(target)
+    staging = Path(staging)
+    if staging.is_symlink() or not staging.is_dir():
+        raise OSError(f"invalid staging directory: {staging}")
+    if target.is_symlink():
+        raise OSError(f"refusing to replace symlinked {target}")
+    has_old = target.exists()
+    if has_old and (not target.is_dir() or not _is_managed_package(target)):
+        raise OSError(f"refusing to replace {target}: not a Coinpaper Lite installation")
+    backup_root = None
     old = None
-    if target.exists():
-        if target.is_symlink() or not target.is_dir():
-            raise OSError(f"refusing to replace {target}")
-        old = target.with_name(target.name + ".old")
-        if old.exists():
-            shutil.rmtree(old)
-        target.rename(old)
+    if has_old:
+        backup_root = Path(tempfile.mkdtemp(
+            prefix=f".{target.name}.backup.", dir=target.parent))
+        old = backup_root / target.name
+        try:
+            target.rename(old)
+        except BaseException:
+            try:
+                backup_root.rmdir()
+            except OSError:
+                pass
+            raise
     try:
         staging.rename(target)
-    except BaseException:
-        if old is not None and not target.exists():
-            old.rename(target)
+    except BaseException as error:
+        rollback_error = None
+        if old is not None and old.exists() and not target.exists():
+            try:
+                old.rename(target)
+            except OSError as restore_error:
+                rollback_error = restore_error
+        if backup_root is not None and backup_root.exists():
+            try:
+                backup_root.rmdir()
+            except OSError:
+                pass
+        if rollback_error is not None:
+            raise OSError(
+                f"cannot roll back {target}; previous package kept at {old}: "
+                + str(rollback_error)) from error
         raise
-    if old is not None:
-        shutil.rmtree(old)
+    if backup_root is not None:
+        shutil.rmtree(backup_root, ignore_errors=True)
 
 
 def _copy_package(staging, python, target_dir):
@@ -329,6 +408,12 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
     paths = Paths.from_env(env)
     target_dir = data_dir(env)
     bindir = bin_dir(env)
+    if target_dir.is_symlink():
+        raise OSError(f"refusing to replace symlinked {target_dir}")
+    if target_dir.exists() and (
+            not target_dir.is_dir() or not _is_managed_package(target_dir)):
+        raise OSError(
+            f"refusing to replace {target_dir}: not a Coinpaper Lite installation")
     python_path, venv_used, managed_venv = select_python(
         env, setup_venv_requested=setup_venv_requested, venv_dir=venv_dir,
         python=python, output=output)
@@ -383,6 +468,14 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
         metadata = _metadata(python_path, venv_used, managed_venv)
         (staging / "install.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+        unit_dir = paths.config_home / "systemd/user"
+        for unit_path, is_timer in (
+                (unit_dir / "coinpaper-lite.service", False),
+                (unit_dir / "coinpaper-lite.timer", True)):
+            if (unit_path.exists() or unit_path.is_symlink()) and not _is_owned_unit(
+                    unit_path, timer=is_timer):
+                raise OSError(
+                    f"refusing to overwrite foreign unit {unit_path}")
         service_file, timer_file = write_units(paths, config, target_link, env)
         desktop_file.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(desktop_file, desktop_entry(target_link).encode(), mode=0o644)
@@ -481,52 +574,75 @@ def uninstall(env=None, *, keep_venv=False, purge=False, no_systemctl=False, out
     paths = Paths.from_env(env)
     target_dir = data_dir(env)
     bindir = bin_dir(env)
-    metadata = {}
-    try:
-        loaded = json.loads((target_dir / "install.json").read_text())
-        if isinstance(loaded, dict):
-            metadata = loaded
-    except (OSError, ValueError, UnicodeDecodeError):
-        pass
-    if service.backup_path(paths).exists():
-        try:
-            record = service.restore(paths, env=env)
-            output("Restored previous wallpaper via " + record["desktop"])
-        except (service.ServiceError, AdapterError) as error:
-            output("coinpaper-lite: error: cannot restore wallpaper: " + str(error))
-            return 1
+    if target_dir.is_symlink():
+        raise InstallError(f"refusing to remove symlinked {target_dir}")
+    if target_dir.exists() and (
+            not target_dir.is_dir() or not _is_managed_package(target_dir)):
+        raise InstallError(
+            f"refusing to remove {target_dir}: not a Coinpaper Lite installation")
+    metadata = _read_install_metadata(target_dir) or {}
     unit_dir = paths.config_home / "systemd/user"
     units = [unit_dir / "coinpaper-lite.service", unit_dir / "coinpaper-lite.timer"]
-    if not no_systemctl and any(path.exists() for path in units):
-        _systemctl(["disable", "--now", "coinpaper-lite.timer"], env)
-        _systemctl(["daemon-reload"], env)
-    for path in units:
-        path.unlink(missing_ok=True)
+    owned_units = [
+        (path, timer) for path, timer in zip(units, (False, True))
+        if path.exists() or path.is_symlink()
+        if _is_owned_unit(path, timer=timer)
+    ]
+    foreign_units = [
+        path for path, timer in zip(units, (False, True))
+        if (path.exists() or path.is_symlink())
+        and not _is_owned_unit(path, timer=timer)
+    ]
     link = bindir / "coinpaper-lite"
     target_link = target_dir / "coinpaper-lite"
-    if link.is_symlink() and link.resolve() == target_link.resolve(strict=False):
-        link.unlink()
-    elif link.exists() or link.is_symlink():
-        output(f"Kept {link} because it does not point to {target_link}")
     desktop_file = desktop_entry_path(env)
-    if (desktop_file.is_file() and not desktop_file.is_symlink()
-            and _owned_desktop_entry(desktop_file)):
-        desktop_file.unlink()
-    if target_dir.exists():
-        if target_dir.is_symlink():
-            output(f"Refusing to remove symlinked {target_dir}")
-        else:
-            shutil.rmtree(target_dir)
-    if metadata.get("venv"):
-        if keep_venv:
-            output(f"Kept virtualenv {metadata['venv']}")
-        else:
-            _remove_managed_venv(metadata, output)
-    output("Removed Coinpaper Lite application and timer units")
-    if purge:
-        _purge(paths, output)
-        output("Removed configuration, measurements and cached quotes")
-    else:
-        output("Configuration and measurements remain in " +
-               str(paths.config_file.parent) + " and " + str(paths.state_dir))
-    return 0
+    try:
+        with service.operation_lock(paths):
+            # Stop the timer before restoring the wallpaper. The operation
+            # lock also prevents a timer/manual apply from starting between
+            # restore and removal.
+            if not no_systemctl and [path for path, _ in owned_units]:
+                _systemctl(["disable", "--now", "coinpaper-lite.timer"], env)
+            if service.backup_path(paths).exists():
+                try:
+                    record = service.restore_locked(paths, env=env)
+                    output("Restored previous wallpaper via " + record["desktop"])
+                except (service.ServiceError, AdapterError) as error:
+                    output("coinpaper-lite: error: cannot restore wallpaper: "
+                           + str(error))
+                    return 1
+            for path, _ in owned_units:
+                path.unlink(missing_ok=True)
+            if not no_systemctl and owned_units:
+                _systemctl(["daemon-reload"], env)
+            for path in foreign_units:
+                output(f"Kept {path} because it is not owned by Coinpaper Lite")
+            if link.is_symlink() and link.resolve() == target_link.resolve(strict=False):
+                link.unlink()
+            elif link.exists() or link.is_symlink():
+                output(f"Kept {link} because it does not point to {target_link}")
+            if (desktop_file.is_file() and not desktop_file.is_symlink()
+                    and _owned_desktop_entry(desktop_file)):
+                desktop_file.unlink()
+            if target_dir.exists():
+                if target_dir.is_symlink() or not target_dir.is_dir() or \
+                        not _is_managed_package(target_dir):
+                    raise InstallError(
+                        f"refusing to remove {target_dir}: ownership changed")
+                shutil.rmtree(target_dir)
+            if metadata.get("venv"):
+                if keep_venv:
+                    output(f"Kept virtualenv {metadata['venv']}")
+                else:
+                    _remove_managed_venv(metadata, output)
+            output("Removed Coinpaper Lite application and timer units")
+            if purge:
+                _purge(paths, output)
+                output("Removed configuration, measurements and cached quotes")
+            else:
+                output("Configuration and measurements remain in " +
+                       str(paths.config_file.parent) + " and " + str(paths.state_dir))
+            return 0
+    except service.ServiceError as error:
+        output("coinpaper-lite: error: cannot remove Coinpaper Lite: " + str(error))
+        return 1

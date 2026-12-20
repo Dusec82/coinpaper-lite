@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -8,10 +9,11 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import (ROOT, base_env, make_config, make_snapshot, paths_for,
-                     tempdir, write_cache)
+from support import (ROOT, base_env, environ, make_config, make_snapshot,
+                     paths_for, tempdir, write_cache)
 
 from coinpaper_lite import installer
+from coinpaper_lite import service
 from coinpaper_lite.adapters import _parse_gvariant
 from coinpaper_lite.config import save
 
@@ -225,6 +227,12 @@ class InstallTest(unittest.TestCase):
         self.assertIsNone(metadata["venv"])
         self.assertFalse(metadata["managed_venv"])
         self.assertEqual(self.run_installed("--version").returncode, 0)
+        units = self.run_installed("units")
+        self.assertEqual(units.returncode, 0, units.stderr)
+        service_text = (self.units / "coinpaper-lite.service").read_text()
+        self.assertIn("ExecStart=" + str(self.data_dir / "coinpaper-lite") + " apply",
+                      service_text)
+        self.assertNotIn("coinpaper-lite.py", service_text)
 
     def test_apply_option_sets_first_wallpaper(self):
         self.write_config(width=640, height=360, scene="Landscape")
@@ -393,6 +401,132 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.gget("picture-uri"), before)
         self.assertFalse(self.data_dir.exists())
         self.assertFalse(self.paths.config_dir.exists())
+
+    def test_refuses_foreign_app_dir_on_install_and_uninstall(self):
+        self.data_dir.mkdir(parents=True)
+        foreign = self.data_dir / "keep.txt"
+        foreign.write_text("keep")
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to replace", result.stderr)
+        self.assertEqual(foreign.read_text(), "keep")
+        self.assertFalse((self.units / "coinpaper-lite.service").exists())
+        removed = self.run_install("--uninstall", "--no-systemctl")
+        self.assertEqual(removed.returncode, 1)
+        self.assertIn("refusing to remove", removed.stderr)
+        self.assertEqual(foreign.read_text(), "keep")
+
+    def test_update_preserves_foreign_old_and_uses_unique_backup(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        foreign_old = self.data_dir.with_name(self.data_dir.name + ".old")
+        foreign_old.mkdir()
+        (foreign_old / "keep.txt").write_text("keep")
+        again = self.run_install("--python", sys.executable)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual((foreign_old / "keep.txt").read_text(), "keep")
+        leftovers = list(self.data_dir.parent.glob("." + self.data_dir.name + ".*"))
+        self.assertEqual(leftovers, [])
+
+    def test_swap_package_rolls_back_and_rejects_symlink(self):
+        def owned_package(path, marker):
+            path.mkdir(parents=True)
+            (path / "install.json").write_text(
+                json.dumps({"version": "0.1.0-alpha.11"}))
+            (path / "coinpaper_lite").mkdir()
+            (path / "coinpaper_lite/__init__.py").write_text(
+                '"""Coinpaper Lite"""\n__version__ = "0.1.0-alpha.11"\n')
+            (path / "coinpaper-lite").write_text("#!/bin/sh\n")
+            (path / marker).write_text(marker)
+
+        target = self.base / "package"
+        owned_package(target, "old")
+        staging = self.base / "staging"
+        staging.mkdir()
+        (staging / "new").write_text("new")
+        real_rename = Path.rename
+        calls = []
+
+        def flaky_rename(self_path, destination):
+            calls.append((self_path, destination))
+            if len(calls) == 2:
+                raise OSError("swap failed")
+            return real_rename(self_path, destination)
+
+        with patch.object(Path, "rename", flaky_rename):
+            with self.assertRaises(OSError):
+                installer._swap_package(target, staging)
+        self.assertTrue((target / "old").is_file())
+        self.assertFalse((target / "new").exists())
+        self.assertTrue(staging.is_dir())
+        self.assertEqual(list(self.base.glob(".package.backup.*")), [])
+        external = self.base / "external"
+        external.mkdir()
+        (external / "keep.txt").write_text("keep")
+        link = self.base / "package-link"
+        link.symlink_to(external, target_is_directory=True)
+        with self.assertRaises(OSError):
+            installer._swap_package(link, staging)
+        self.assertEqual((external / "keep.txt").read_text(), "keep")
+        self.assertTrue(link.is_symlink())
+
+    def test_uninstall_stops_timer_before_restore_and_holds_lock(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write_config(width=640, height=360)
+        write_cache(self.paths, make_snapshot(end=1720785600))
+        before = self.gget("picture-uri")
+        applied = self.run_installed("apply", "--offline")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        fake = self.base / "bin"
+        fake.mkdir()
+        log = self.base / "systemctl.log"
+        script = fake / "systemctl"
+        script.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(log) + "\"\n")
+        script.chmod(0o755)
+        env = dict(self.env, PATH=str(fake) + ":" + self.env["PATH"])
+        original_restore = service.restore_locked
+        observed = []
+
+        def restore_with_probe(paths, *, env=None):
+            calls = log.read_text().splitlines() if log.exists() else []
+            self.assertIn("--user disable --now coinpaper-lite.timer", calls)
+            probe = subprocess.run(
+                [str(self.bin_dir / "coinpaper-lite"), "apply", "--offline", "--json"],
+                env=env or self.env, capture_output=True, text=True, timeout=60)
+            observed.append(json.loads(probe.stdout)["status"])
+            return original_restore(paths, env=env)
+
+        with environ(self.env):
+            with patch.object(service, "restore_locked", restore_with_probe):
+                removed = installer.uninstall(env, no_systemctl=False,
+                                              output=lambda message: None)
+        self.assertEqual(removed, 0)
+        self.assertEqual(observed, ["skipped"])
+        calls = log.read_text().splitlines()
+        self.assertEqual(calls[0], "--user disable --now coinpaper-lite.timer")
+        self.assertIn("--user daemon-reload", calls)
+        self.assertEqual(self.gget("picture-uri"), before)
+        self.assertFalse(self.data_dir.exists())
+
+    def test_uninstall_refuses_while_apply_lock_held(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.paths.state_dir.mkdir(parents=True, exist_ok=True)
+        lock = (self.paths.state_dir / "apply.lock").open("a+")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            output = []
+            removed = installer.uninstall(
+                self.env, no_systemctl=True, output=output.append)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+        self.assertEqual(removed, 1)
+        self.assertTrue(any("another apply is running" in line for line in output))
+        self.assertTrue(self.data_dir.exists())
+        self.assertTrue((self.units / "coinpaper-lite.service").exists())
 
 
 if __name__ == "__main__":

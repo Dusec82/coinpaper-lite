@@ -1,4 +1,5 @@
 """One wallpaper refresh cycle: quote, render, backup, apply and metrics."""
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
 import json
@@ -52,6 +53,24 @@ def _lock_path(paths):
 
 def _ensure_state(paths):
     paths.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+
+@contextmanager
+def operation_lock(paths):
+    """Exclusive lock shared by apply, restore and uninstall operations."""
+    _ensure_state(paths)
+    lock_stream = _lock_path(paths).open("a+")
+    try:
+        try:
+            fcntl.flock(lock_stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ServiceError("another apply is running; retry later") from None
+        yield
+    finally:
+        try:
+            fcntl.flock(lock_stream, fcntl.LOCK_UN)
+        finally:
+            lock_stream.close()
 
 
 def _read_json(path):
@@ -335,29 +354,24 @@ def render_preview(config, paths, *, output=None, offline=False, env=None, clock
 def restore(paths, *, env=None):
     """Restore the wallpaper saved before the first Lite apply."""
     env = os.environ if env is None else env
-    _ensure_state(paths)
-    lock_stream = _lock_path(paths).open("a+")
-    try:
-        try:
-            fcntl.flock(lock_stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ServiceError("another apply is running; retry later") from None
-        backup = read_backup(paths)
-        if backup is None:
-            raise ServiceError("no previous wallpaper backup found")
-        adapter = adapter_for(backup["desktop"], env)
-        adapter.restore(backup["state"])
-        backup_path(paths).unlink(missing_ok=True)
-        last_path(paths).unlink(missing_ok=True)
-        record = {"event": "restore", "time": _now_iso(time.time()),
-                  "epoch": time.time(), "status": "ok", "desktop": adapter.name}
-        _append_stats(paths, record)
-        return record
-    finally:
-        try:
-            fcntl.flock(lock_stream, fcntl.LOCK_UN)
-        finally:
-            lock_stream.close()
+    with operation_lock(paths):
+        return restore_locked(paths, env=env)
+
+
+def restore_locked(paths, *, env=None):
+    """Restore the saved wallpaper while the caller holds operation_lock()."""
+    env = os.environ if env is None else env
+    backup = read_backup(paths)
+    if backup is None:
+        raise ServiceError("no previous wallpaper backup found")
+    adapter = adapter_for(backup["desktop"], env)
+    adapter.restore(backup["state"])
+    backup_path(paths).unlink(missing_ok=True)
+    last_path(paths).unlink(missing_ok=True)
+    record = {"event": "restore", "time": _now_iso(time.time()),
+              "epoch": time.time(), "status": "ok", "desktop": adapter.name}
+    _append_stats(paths, record)
+    return record
 
 
 def status(paths, env=None):
