@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import resource
+import shutil
 import sys
+import tempfile
 import time
 
 from .adapters import AdapterError, adapter_for, backup_record
@@ -177,12 +179,19 @@ def _prepare(config, paths, *, offline, env, clock, settle_ms):
     snapshot, quote_info = obtain_quote(config, paths, offline=offline, env=env, clock=clock)
     city = resolve_city(config)
     now_ms = int(quote_info["snapshot_epoch"] * 1000)
-    render_info = render_snapshot(
-        paths.state_dir / ".render.png",
-        snapshot=snapshot, city=city, scene=config["scene"],
-        symbol=config["symbol"], period=config["period"],
-        width=config["width"], height=config["height"],
-        stale_text=_stale_text(config, env), now_ms=now_ms, settle_ms=settle_ms)
+    _ensure_state(paths)
+    render_dir = Path(tempfile.mkdtemp(prefix=".render-", dir=paths.state_dir))
+    try:
+        render_info = render_snapshot(
+            render_dir / "frame.png",
+            snapshot=snapshot, city=city, scene=config["scene"],
+            symbol=config["symbol"], period=config["period"],
+            width=config["width"], height=config["height"],
+            stale_text=_stale_text(config, env), now_ms=now_ms, settle_ms=settle_ms)
+    except BaseException:
+        shutil.rmtree(render_dir, ignore_errors=True)
+        raise
+    render_info["_temp_dir"] = str(render_dir)
     return snapshot, quote_info, city, render_info, started
 
 
@@ -235,22 +244,33 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
     }
     now = clock()
     adapter = None
+    temp_dir = None
     try:
         adapter = adapter_for(config["desktop"], env)
         record["desktop"] = adapter.name
+        backup = None
+        if backup_path(paths).exists():
+            backup = read_backup(paths)
+            if backup["desktop"] != adapter.name:
+                raise ServiceError(
+                    f"wallpaper backup belongs to desktop {backup['desktop']!r}, "
+                    f"but current adapter is {adapter.name!r}; restore the wallpaper "
+                    "on the previous desktop or remove backup.json before switching")
         snapshot, quote_info, city, render_info, _ = _prepare(
             config, paths, offline=offline, env=env, clock=clock, settle_ms=settle_ms)
+        temp_dir = render_info.pop("_temp_dir", None)
+        temp_dir = Path(temp_dir) if temp_dir else None
         now = quote_info["snapshot_epoch"]
         rendered_path = Path(render_info["path"])
         target = current_path(paths)
         os.replace(rendered_path, target)
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        temp_dir = None
         render_info["path"] = str(target)
         previous = _read_json(last_path(paths)) or {}
         changed = previous.get("image_sha256") != render_info["sha256"]
         backup_created = False
-        if backup_path(paths).exists():
-            backup = read_backup(paths)
-        else:
+        if backup is None:
             backup = backup_record(adapter)
             _write_backup(paths, backup)
             backup_created = True
@@ -303,6 +323,9 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
         record["epoch"] = now
         record["error"] = f"{type(error).__name__}: {error}"
         record["desktop"] = record.get("desktop") or (adapter.name if adapter else None)
+    finally:
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
     cpu_end, peak, rss = _cpu_and_rss()
     record["total_ms"] = round((time.monotonic() - started) * 1000, 1)
     record["cpu_s"] = round(max(0.0, cpu_end - cpu_start), 4)
@@ -319,15 +342,17 @@ def render_preview(config, paths, *, output=None, offline=False, env=None, clock
     _ensure_state(paths)
     started = time.monotonic()
     cpu_start = sum(resource.getrusage(resource.RUSAGE_SELF)[:2])
+    temp_dir = None
     try:
         snapshot, quote_info, city, render_info, _ = _prepare(
             config, paths, offline=offline, env=env, clock=clock, settle_ms=settle_ms)
+        temp_dir = render_info.pop("_temp_dir", None)
+        temp_dir = Path(temp_dir) if temp_dir else None
         target = Path(output) if output is not None else paths.state_dir / "preview.png"
         staged = Path(render_info["path"])
-        if target.resolve() != staged.resolve():
-            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.replace(staged, target)
-            render_info["path"] = str(target)
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.replace(staged, target)
+        render_info["path"] = str(target)
         cpu_end, peak, rss = _cpu_and_rss()
         return {
             "status": "ok",
@@ -347,8 +372,8 @@ def render_preview(config, paths, *, output=None, offline=False, env=None, clock
             "rss_kib": rss,
         }
     finally:
-        temporary = paths.state_dir / ".render.png"
-        temporary.unlink(missing_ok=True)
+        if temp_dir is not None:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def restore(paths, *, env=None):

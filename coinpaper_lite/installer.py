@@ -30,6 +30,13 @@ def _warn(message):
     print(message, file=sys.stderr)
 
 
+def _absolute_path(value):
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    return Path(os.path.abspath(str(path)))
+
+
 def _data_base(env):
     value = env.get("XDG_DATA_HOME")
     if value and os.path.isabs(value):
@@ -127,6 +134,41 @@ def _restore_desktop(path, state):
         pass
 
 
+def _snapshot_path(path):
+    path = Path(path)
+    if path.is_symlink():
+        return ("symlink", os.readlink(path))
+    if path.is_file():
+        try:
+            return ("file", (path.read_bytes(), path.stat().st_mode & 0o777))
+        except OSError as error:
+            raise OSError(f"cannot snapshot {path}: {error}") from None
+    if path.exists():
+        raise OSError(f"cannot snapshot non-file path {path}")
+    return ("missing", None)
+
+
+def _restore_path(path, state):
+    path = Path(path)
+    kind, data = state
+    try:
+        if kind == "symlink":
+            if path.is_symlink() or path.is_file():
+                path.unlink()
+            elif path.exists():
+                return
+            path.symlink_to(data)
+        elif kind == "file":
+            if path.is_dir():
+                return
+            payload, mode = data
+            atomic_write(path, payload, mode=mode)
+        elif path.is_symlink() or path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
 def probe_python(python, env):
     """Return (ok, PySide6 version, Qt version, error text)."""
     try:
@@ -212,12 +254,13 @@ def _write_marker(venv_path):
 
 def setup_venv(env, venv_path, output=print):
     """Create or reuse a virtualenv and ensure the pinned PySide6 is available."""
-    venv_path = Path(venv_path).expanduser()
+    venv_path = _absolute_path(venv_path)
     if venv_path.is_symlink():
         raise InstallError("refusing a symlinked virtualenv path: " + str(venv_path))
     if venv_path.exists() and not venv_path.is_dir():
         raise InstallError("virtualenv path is not a directory: " + str(venv_path))
     managed = _marker_data(venv_path) is not None
+    created_here = False
     python = venv_path / "bin/python3"
     if not python.exists():
         if venv_path.exists() and any(venv_path.iterdir()):
@@ -238,44 +281,60 @@ def setup_venv(env, venv_path, output=print):
                 (": " + detail.splitlines()[-1] if detail else ""))
         _write_marker(venv_path)
         managed = True
-    if not python.exists():
-        python = venv_path / "bin/python"
-    if not python.exists():
-        raise InstallError("virtualenv has no Python executable: " + str(venv_path))
-    ok, version, qt_version, error = probe_python(python, env)
-    if ok and version == PYSIDE_VERSION:
+        created_here = True
+    try:
+        if not python.exists():
+            python = venv_path / "bin/python"
+        if not python.exists():
+            raise InstallError("virtualenv has no Python executable: " + str(venv_path))
+        ok, version, qt_version, error = probe_python(python, env)
+        if ok and version == PYSIDE_VERSION:
+            return python, managed
+        if ok:
+            output(f"Found PySide6 {version}; installing {PYSIDE_VERSION} in {venv_path}")
+        else:
+            output(f"Installing PySide6 {PYSIDE_VERSION} in {venv_path} (this may take a while)")
+        try:
+            pip_check = subprocess.run(
+                [str(python), "-m", "pip", "--version"], env=env,
+                capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise InstallError("cannot run pip in virtualenv: " + str(error)) from None
+        if pip_check.returncode != 0:
+            try:
+                ensure = subprocess.run(
+                    [str(python), "-m", "ensurepip", "--upgrade"], env=env,
+                    capture_output=True, text=True, timeout=180)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                raise InstallError("cannot run ensurepip in virtualenv: " + str(error)) from None
+            if ensure.returncode != 0:
+                raise InstallError("virtualenv has no working pip")
+        try:
+            install = subprocess.run(
+                [str(python), "-m", "pip", "install", "--disable-pip-version-check",
+                 f"PySide6=={PYSIDE_VERSION}"], env=env, timeout=1800)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise InstallError("cannot run pip install PySide6: " + str(error)) from None
+        if install.returncode != 0:
+            raise InstallError(
+                "PySide6 installation failed (check network access and free disk space); "
+                "retry or install PySide6 " + PYSIDE_VERSION + " manually")
+        ok, version, qt_version, error = probe_python(python, env)
+        if not ok or version != PYSIDE_VERSION:
+            raise InstallError(
+                "PySide6 " + PYSIDE_VERSION + " is still unavailable after installation")
         return python, managed
-    if ok:
-        output(f"Found PySide6 {version}; installing {PYSIDE_VERSION} in {venv_path}")
-    else:
-        output(f"Installing PySide6 {PYSIDE_VERSION} in {venv_path} (this may take a while)")
-    pip_check = subprocess.run(
-        [str(python), "-m", "pip", "--version"], env=env,
-        capture_output=True, text=True, timeout=60)
-    if pip_check.returncode != 0:
-        ensure = subprocess.run(
-            [str(python), "-m", "ensurepip", "--upgrade"], env=env,
-            capture_output=True, text=True, timeout=180)
-        if ensure.returncode != 0:
-            raise InstallError("virtualenv has no working pip")
-    install = subprocess.run(
-        [str(python), "-m", "pip", "install", "--disable-pip-version-check",
-         f"PySide6=={PYSIDE_VERSION}"], env=env, timeout=1800)
-    if install.returncode != 0:
-        raise InstallError(
-            "PySide6 installation failed (check network access and free disk space); "
-            "retry or install PySide6 " + PYSIDE_VERSION + " manually")
-    ok, version, qt_version, error = probe_python(python, env)
-    if not ok or version != PYSIDE_VERSION:
-        raise InstallError("PySide6 " + PYSIDE_VERSION + " is still unavailable after installation")
-    return python, managed
+    except BaseException:
+        if created_here:
+            shutil.rmtree(venv_path, ignore_errors=True)
+        raise
 
 
 def select_python(env, *, setup_venv_requested=False, venv_dir=None, python=None, output=print):
     if python and (setup_venv_requested or venv_dir):
         raise InstallError("use either --python or --setup-venv/--venv-dir")
     if python:
-        candidate = Path(python).expanduser()
+        candidate = _absolute_path(python)
         ok, version, qt_version, error = probe_python(candidate, env)
         if not ok:
             raise InstallError(f"{candidate} cannot import PySide6: {error}")
@@ -283,7 +342,7 @@ def select_python(env, *, setup_venv_requested=False, venv_dir=None, python=None
             output(f"Warning: using PySide6 {version}; tested with {PYSIDE_VERSION}")
         return str(candidate), None, False
     if setup_venv_requested or venv_dir:
-        path = Path(venv_dir).expanduser() if venv_dir else default_venv(env)
+        path = _absolute_path(venv_dir) if venv_dir else _absolute_path(default_venv(env))
         executable, managed = setup_venv(env, path, output=output)
         return str(executable), str(path), managed
     ok, version, qt_version, error = probe_python(sys.executable, env)
@@ -294,7 +353,7 @@ def select_python(env, *, setup_venv_requested=False, venv_dir=None, python=None
                f"setting up a user virtualenv with {PYSIDE_VERSION}")
     else:
         output(f"PySide6 is not available in {sys.executable}; setting up a user virtualenv")
-    path = default_venv(env)
+    path = _absolute_path(default_venv(env))
     executable, managed = setup_venv(env, path, output=output)
     return str(executable), str(path), managed
 
@@ -405,18 +464,54 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
     paths = Paths.from_env(env)
     target_dir = data_dir(env)
     bindir = bin_dir(env)
+    target_link = target_dir / "coinpaper-lite"
+    link = bindir / "coinpaper-lite"
+    desktop_file = desktop_entry_path(env)
+    unit_dir = paths.config_home / "systemd/user"
+    unit_files = (
+        (unit_dir / "coinpaper-lite.service", False),
+        (unit_dir / "coinpaper-lite.timer", True),
+    )
     if target_dir.is_symlink():
         raise OSError(f"refusing to replace symlinked {target_dir}")
     if target_dir.exists() and (
             not target_dir.is_dir() or not _is_managed_package(target_dir)):
         raise OSError(
             f"refusing to replace {target_dir}: not a Coinpaper Lite installation")
-    python_path, venv_used, managed_venv = select_python(
-        env, setup_venv_requested=setup_venv_requested, venv_dir=venv_dir,
-        python=python, output=output)
+    if target_dir.parent.exists() and not target_dir.parent.is_dir():
+        raise OSError(f"cannot create data directory: {target_dir.parent}")
+    if paths.config_dir.exists() and not paths.config_dir.is_dir():
+        raise OSError(f"cannot create configuration directory: {paths.config_dir}")
+    if bindir.exists() and not bindir.is_dir():
+        raise OSError(f"cannot create bin directory: {bindir}")
+    if link.is_dir() and not link.is_symlink():
+        raise OSError(f"refusing to replace directory {link}")
+    collision = False
+    if link.is_symlink():
+        collision = link.resolve() != target_link.resolve(strict=False)
+    elif link.exists():
+        collision = True
+    if collision and not force:
+        raise OSError(f"refusing to overwrite {link} (use --force)")
+    if desktop_file.parent.exists() and not desktop_file.parent.is_dir():
+        raise OSError(f"cannot create applications directory: {desktop_file.parent}")
+    if desktop_file.is_dir():
+        raise OSError(f"refusing to replace directory {desktop_file}")
+    if desktop_file.is_symlink() or desktop_file.exists():
+        if not force and (desktop_file.is_symlink()
+                          or not _owned_desktop_entry(desktop_file)):
+            raise OSError(f"refusing to overwrite {desktop_file} (use --force)")
+    if unit_dir.exists() and not unit_dir.is_dir():
+        raise OSError(f"cannot create unit directory: {unit_dir}")
+    for unit_path, is_timer in unit_files:
+        if (unit_path.exists() or unit_path.is_symlink()) and not _is_owned_unit(
+                unit_path, timer=is_timer):
+            raise OSError(f"refusing to overwrite foreign unit {unit_path}")
+
     if paths.config_file.exists():
         config = load(paths)
-        output(f"Keeping configuration {paths.config_file}")
+        config_existed = True
+        config_message = f"Keeping configuration {paths.config_file}"
     else:
         config = normalize(dict(DEFAULTS))
         if auto_config:
@@ -433,62 +528,74 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
                 updates["width"], updates["height"] = resolution
             if updates:
                 config = normalize(dict(config, **updates))
-            output(f"Creating configuration {paths.config_file} "
-                   f"({config['width']}x{config['height']}, desktop {config['desktop']})")
+            config_message = (
+                f"Creating configuration {paths.config_file} "
+                f"({config['width']}x{config['height']}, desktop {config['desktop']})")
         else:
-            output(f"Creating default configuration {paths.config_file}")
-        save(paths, config)
-    link = bindir / "coinpaper-lite"
-    target_link = target_dir / "coinpaper-lite"
-    collision = False
-    if link.is_symlink():
-        collision = link.resolve() != target_link.resolve(strict=False)
-    elif link.exists():
-        collision = True
-    if collision and not force:
-        raise OSError(f"refusing to overwrite {link} (use --force)")
-    desktop_file = desktop_entry_path(env)
-    if desktop_file.parent.exists() and not desktop_file.parent.is_dir():
-        raise OSError(f"cannot create applications directory: {desktop_file.parent}")
-    if desktop_file.is_dir():
-        raise OSError(f"refusing to replace directory {desktop_file}")
-    if desktop_file.is_symlink() or desktop_file.exists():
-        if not force and (desktop_file.is_symlink()
-                          or not _owned_desktop_entry(desktop_file)):
-            raise OSError(f"refusing to overwrite {desktop_file} (use --force)")
-    desktop_state = _snapshot_desktop(desktop_file)
-    desktop_written = False
-    target_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
+            config_message = f"Creating default configuration {paths.config_file}"
+        config_existed = False
+    snapshot_paths = [
+        paths.config_file,
+        unit_dir / "coinpaper-lite.service",
+        unit_dir / "coinpaper-lite.timer",
+        desktop_file,
+        link,
+    ]
+    snapshots = {path: _snapshot_path(path) for path in snapshot_paths}
+    if venv_dir:
+        candidate_venv = _absolute_path(venv_dir)
+    elif python:
+        candidate_venv = None
+    else:
+        candidate_venv = _absolute_path(default_venv(env))
+    venv_existed_before = (
+        (candidate_venv.exists() or candidate_venv.is_symlink())
+        if candidate_venv is not None else None)
+    python_path, venv_used, managed_venv = select_python(
+        env, setup_venv_requested=setup_venv_requested, venv_dir=venv_dir,
+        python=python, output=output)
+    output(config_message)
+    newly_created_venv = None
+    if venv_used and managed_venv and candidate_venv is not None:
+        selected_venv = Path(venv_used)
+        if selected_venv == candidate_venv and not venv_existed_before:
+            newly_created_venv = selected_venv
+    try:
+        target_dir.parent.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".coinpaper-lite.", dir=target_dir.parent))
+    except BaseException:
+        if (newly_created_venv is not None and newly_created_venv.is_dir()
+                and not newly_created_venv.is_symlink()
+                and _marker_data(newly_created_venv) is not None):
+            shutil.rmtree(newly_created_venv, ignore_errors=True)
+        raise
     try:
         _copy_package(staging, python_path, target_dir)
         metadata = _metadata(python_path, venv_used, managed_venv)
         (staging / "install.json").write_text(
             json.dumps(metadata, indent=2, sort_keys=True) + "\n")
-        unit_dir = paths.config_home / "systemd/user"
-        for unit_path, is_timer in (
-                (unit_dir / "coinpaper-lite.service", False),
-                (unit_dir / "coinpaper-lite.timer", True)):
-            if (unit_path.exists() or unit_path.is_symlink()) and not _is_owned_unit(
-                    unit_path, timer=is_timer):
-                raise OSError(
-                    f"refusing to overwrite foreign unit {unit_path}")
+        if not config_existed:
+            save(paths, config)
         service_file, timer_file = write_units(paths, config, target_link, env)
         desktop_file.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(desktop_file, desktop_entry(target_link).encode(), mode=0o644)
-        desktop_written = True
+        bindir.mkdir(parents=True, exist_ok=True)
+        link_is_target = (link.is_symlink()
+                          and link.resolve() == target_link.resolve(strict=False))
+        if not link_is_target:
+            if link.is_symlink() or link.exists():
+                link.unlink()
+            link.symlink_to(target_link)
         _swap_package(target_dir, staging)
     except BaseException:
-        if desktop_written:
-            _restore_desktop(desktop_file, desktop_state)
+        for path, state in reversed(list(snapshots.items())):
+            _restore_path(path, state)
         shutil.rmtree(staging, ignore_errors=True)
+        if (newly_created_venv is not None and newly_created_venv.is_dir()
+                and not newly_created_venv.is_symlink()
+                and _marker_data(newly_created_venv) is not None):
+            shutil.rmtree(newly_created_venv, ignore_errors=True)
         raise
-    bindir.mkdir(parents=True, exist_ok=True)
-    if collision:
-        if link.is_symlink() or link.exists():
-            link.unlink()
-    if not link.is_symlink():
-        link.symlink_to(target_link)
     on_path = str(bindir) in env.get("PATH", "").split(os.pathsep)
     command = "coinpaper-lite" if on_path else str(link)
     output(f"Installed {target_dir}")
@@ -500,11 +607,36 @@ def install(env=None, *, setup_venv_requested=False, venv_dir=None, python=None,
     status = 0
     if apply:
         first = subprocess.run(
-            [str(target_link), "apply"], env=env, capture_output=True, text=True, timeout=180)
-        if first.returncode == 0:
-            output("Applied first wallpaper: " + (first.stdout.strip() or "ok"))
+            [str(target_link), "apply", "--json"],
+            env=env, capture_output=True, text=True, timeout=180)
+        record = None
+        if first.stdout.strip():
+            try:
+                parsed = json.loads(first.stdout)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                record = parsed
+        if first.returncode == 0 and record is not None and record.get("status") == "ok":
+            output(
+                "Applied first wallpaper: "
+                f"{record.get('scene', '?')} {record.get('symbol', '?')}/"
+                f"{record.get('period', '?')} via {record.get('desktop', '?')} "
+                f"(render {record.get('render_ms', '?')} ms)")
+        elif record is not None and record.get("status") == "skipped":
+            detail = record.get("reason") or "another apply is running"
+            _warn("Warning: first wallpaper refresh was skipped: " + detail)
+            _warn(f"The application is installed; run {command} apply to apply it now.")
+            status = 1
         else:
-            detail = (first.stderr or first.stdout).strip()
+            detail = ""
+            if record is not None:
+                detail = record.get("error") or record.get("reason") or ""
+            if not detail:
+                detail = (first.stderr or first.stdout).strip()
+            if not detail:
+                detail = (f"apply exited with {first.returncode}"
+                          if first.returncode != 0 else "unexpected apply result")
             _warn("Warning: application is installed, but the first apply failed: " + detail)
             _warn(f"Run {command} apply to retry.")
             status = 1
@@ -542,7 +674,10 @@ def _remove_managed_venv(metadata, output):
     venv_value = metadata.get("venv")
     if not venv_value or not metadata.get("managed_venv"):
         return
-    venv_path = Path(venv_value)
+    venv_path = Path(venv_value).expanduser()
+    if not venv_path.is_absolute():
+        output(f"Kept virtualenv {venv_path} (relative path in installation metadata)")
+        return
     marker = _marker_data(venv_path)
     if marker is None:
         output(f"Kept virtualenv {venv_path} (not marked as installer-managed)")

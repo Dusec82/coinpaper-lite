@@ -597,6 +597,157 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Foreign timer", timer.read_text())
         self.assertFalse(self.data_dir.exists())
 
+    def test_relative_python_path_is_absolute_and_cwd_independent(self):
+        relative = os.path.relpath(sys.executable, Path.cwd())
+        result = self.run_install("--python", relative)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = os.path.abspath(sys.executable)
+        wrapper = (self.data_dir / "coinpaper-lite").read_text()
+        self.assertIn(expected, wrapper)
+        metadata = json.loads((self.data_dir / "install.json").read_text())
+        self.assertEqual(metadata["python"], expected)
+        version = subprocess.run(
+            [str(self.bin_dir / "coinpaper-lite"), "--version"],
+            env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(version.returncode, 0, version.stderr)
+
+    def test_relative_venv_is_absolute_and_removable_from_other_cwd(self):
+        venv = self.base / "relative-venv"
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--system-site-packages", str(venv)],
+            check=True)
+        (venv / installer.VENV_MARKER).write_text(json.dumps(
+            {"managed_by": "coinpaper-lite", "pyside6": installer.PYSIDE_VERSION}) + "\n")
+        relative = os.path.relpath(str(venv), Path.cwd())
+        result = self.run_install("--venv-dir", relative)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        metadata = json.loads((self.data_dir / "install.json").read_text())
+        self.assertEqual(metadata["venv"], str(venv))
+        self.assertIn(str(venv / "bin/python3"),
+                      (self.data_dir / "coinpaper-lite").read_text())
+        version = subprocess.run(
+            [str(self.bin_dir / "coinpaper-lite"), "--version"],
+            env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(version.returncode, 0, version.stderr)
+        removed = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "install.py"),
+             "--uninstall", "--no-systemctl"],
+            env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertIn("Removed installer-managed virtualenv", removed.stdout)
+        self.assertFalse(venv.exists())
+
+    def test_uninstall_keeps_relative_venv_metadata(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        metadata_path = self.data_dir / "install.json"
+        metadata = json.loads(metadata_path.read_text())
+        metadata["venv"] = "relative-venv"
+        metadata["managed_venv"] = True
+        metadata_path.write_text(json.dumps(metadata))
+        relative_dir = self.base / "relative-venv"
+        relative_dir.mkdir()
+        marker = relative_dir / installer.VENV_MARKER
+        marker.write_text(json.dumps(
+            {"managed_by": "coinpaper-lite", "pyside6": installer.PYSIDE_VERSION}) + "\n")
+        removed = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "install.py"),
+             "--uninstall", "--no-systemctl"],
+            env=self.env, cwd=str(self.base), capture_output=True, text=True,
+            timeout=60)
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertIn("relative path in installation metadata", removed.stdout)
+        self.assertTrue(relative_dir.is_dir())
+        self.assertTrue(marker.is_file())
+
+    def test_conflicts_checked_before_creating_files(self):
+        self.units.mkdir(parents=True)
+        foreign = self.units / "coinpaper-lite.timer"
+        foreign.write_text("foreign unit\n")
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("refusing to overwrite foreign unit", result.stderr)
+        self.assertFalse(self.paths.config_file.exists())
+        self.assertFalse(self.data_dir.exists())
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        self.assertFalse(desktop.exists())
+        self.assertEqual(foreign.read_text(), "foreign unit\n")
+
+    def test_failed_fresh_install_rolls_back_files(self):
+        with patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
+            with self.assertRaises(OSError):
+                installer.install(self.env, python=sys.executable,
+                                  output=lambda message: None)
+        self.assertFalse(self.paths.config_file.exists())
+        self.assertFalse((self.units / "coinpaper-lite.service").exists())
+        self.assertFalse((self.units / "coinpaper-lite.timer").exists())
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        self.assertFalse(desktop.exists())
+        link = self.bin_dir / "coinpaper-lite"
+        self.assertFalse(link.exists() or link.is_symlink())
+        self.assertFalse(self.data_dir.exists())
+        self.assertEqual(list(self.data_dir.parent.glob(".coinpaper-lite.*")), [])
+
+    def test_failed_update_preserves_previous_installation(self):
+        result = self.run_install("--python", sys.executable)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
+        tracked = [
+            self.paths.config_file,
+            self.units / "coinpaper-lite.service",
+            self.units / "coinpaper-lite.timer",
+            desktop,
+        ]
+        baseline = {path: path.read_bytes() for path in tracked}
+        link = self.bin_dir / "coinpaper-lite"
+        link_target = os.readlink(link)
+        package_marker = self.data_dir / "coinpaper_lite/__init__.py"
+        package_marker_bytes = package_marker.read_bytes()
+        with patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
+            with self.assertRaises(OSError):
+                installer.install(self.env, python=sys.executable,
+                                  output=lambda message: None)
+        for path, content in baseline.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link), link_target)
+        self.assertEqual(package_marker.read_bytes(), package_marker_bytes)
+
+    def test_failed_install_removes_newly_created_managed_venv(self):
+        venv = self.base / "new-venv"
+
+        def fake_select(env, **kwargs):
+            (venv / "bin").mkdir(parents=True)
+            (venv / "bin/python3").write_text("#!/bin/sh\n")
+            installer._write_marker(venv)
+            return str(venv / "bin/python3"), str(venv), True
+
+        with patch.object(installer, "select_python", side_effect=fake_select), \
+                patch.object(installer, "_swap_package", side_effect=OSError("swap failed")):
+            with self.assertRaises(OSError):
+                installer.install(self.env, venv_dir=str(venv),
+                                  output=lambda message: None)
+        self.assertFalse(venv.exists())
+        self.assertFalse(self.paths.config_file.exists())
+
+    def test_install_apply_skipped_is_reported_as_failure(self):
+        self.paths.state_dir.mkdir(parents=True, exist_ok=True)
+        lock = (self.paths.state_dir / "apply.lock").open("a+")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            result = self.run_install(
+                "--python", sys.executable, "--apply")
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            lock.close()
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Applied first wallpaper", result.stdout)
+        self.assertIn("skipped", result.stderr.lower())
+        self.assertTrue(self.data_dir.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

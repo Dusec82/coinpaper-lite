@@ -13,7 +13,7 @@ from support import (base_env, environ, make_config, make_snapshot, paths_for,
 
 from coinpaper_lite import service
 from coinpaper_lite.adapters import (AdapterError, LxqtAdapter, _parse_gvariant,
-                                     backup_record)
+                                     adapter_for, backup_record)
 from coinpaper_lite.service import ServiceError, apply_cycle, restore, stats_summary
 
 
@@ -194,6 +194,29 @@ class ServiceTest(unittest.TestCase):
                     restore(self.paths, env=self.env)
             self.assertTrue(service.backup_path(self.paths).exists())
 
+    def test_backup_desktop_mismatch_is_rejected(self):
+        service._ensure_state(self.paths)
+        with environ(self.env):
+            backup = backup_record(adapter_for("gnome", self.env))
+        service._write_backup(self.paths, backup)
+        backup_before = service.backup_path(self.paths).read_bytes()
+        cases = (
+            (dict(self.config, desktop="xfce"), self.env),
+            (dict(self.config, desktop="auto"),
+             dict(self.env, XDG_CURRENT_DESKTOP="XFCE")),
+        )
+        for config, env in cases:
+            with environ(env):
+                with patch.object(service, "_prepare") as prepare:
+                    record = service.apply_cycle(
+                        config, self.paths, offline=True, env=env, clock=self.clock)
+            self.assertEqual(record["status"], "error")
+            self.assertIn("wallpaper backup belongs to desktop", record["error"])
+            prepare.assert_not_called()
+            self.assertEqual(service.backup_path(self.paths).read_bytes(),
+                             backup_before)
+            self.assertFalse(service.last_path(self.paths).exists())
+
     def test_lxqt_new_symlink_restore_failure_keeps_backup(self):
         config = self.paths.config_home / "pcmanfm-qt/lxqt/settings.conf"
         user_file = self.base / "user-settings.conf"
@@ -222,6 +245,63 @@ class ServiceTest(unittest.TestCase):
             expected = round(record["cpu_s"] / 300 * 100, 3)
             self.assertEqual(summary["estimated_avg_cpu_pct_of_one_core"], expected)
             self.assertIsNotNone(summary["last"])
+
+    def test_render_preview_keeps_explicit_old_temp_name_and_cleans_temp_dirs(self):
+        output = self.paths.state_dir / ".render.png"
+        with environ(self.env):
+            result = service.render_preview(
+                self.config, self.paths, output=output, offline=True,
+                env=self.env, clock=self.clock)
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(output.is_file())
+        self.assertEqual(result["render"]["path"], str(output))
+        self.assertEqual(list(self.paths.state_dir.glob(".render-*")), [])
+
+    def test_preview_and_apply_use_unique_render_paths(self):
+        import hashlib
+        import threading
+        service._core_modules()
+        barrier = threading.Barrier(2, timeout=10)
+        outputs = []
+        outputs_lock = threading.Lock()
+
+        def fake_render(output, **kwargs):
+            output = Path(output)
+            with outputs_lock:
+                outputs.append(output)
+            barrier.wait()
+            data = ("frame:" + output.parent.name).encode()
+            output.write_bytes(data)
+            return {
+                "path": str(output),
+                "width": kwargs["width"],
+                "height": kwargs["height"],
+                "bytes": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "render_ms": 1.0,
+                "stale": False,
+                "displayed": kwargs["scene"],
+                "now_ms": kwargs["now_ms"],
+            }
+
+        applied = []
+        with environ(self.env):
+            with patch.object(service, "render_snapshot", side_effect=fake_render):
+                thread = threading.Thread(target=lambda: applied.append(self.apply()))
+                thread.start()
+                preview = service.render_preview(
+                    self.config, self.paths, output=self.base / "preview.png",
+                    offline=True, env=self.env, clock=self.clock)
+                thread.join(timeout=15)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(applied[0]["status"], "ok", applied[0])
+        self.assertEqual(preview["status"], "ok")
+        self.assertEqual(len(outputs), 2)
+        self.assertEqual(len({str(path) for path in outputs}), 2)
+        self.assertTrue(all(path.name != ".render.png" for path in outputs))
+        self.assertTrue(Path(preview["render"]["path"]).is_file())
+        self.assertTrue((self.paths.state_dir / "current.png").is_file())
+        self.assertEqual(list(self.paths.state_dir.glob(".render-*")), [])
 
 
 if __name__ == "__main__":

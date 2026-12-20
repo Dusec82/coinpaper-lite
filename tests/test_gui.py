@@ -117,6 +117,44 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(result["apply"]["status"], "error")
         self.assertIn("render failed", result["apply"]["error"])
 
+    def test_systemd_failure_rolls_back_and_skips_apply(self):
+        original = make_config(scene="Landscape", city="Moscow",
+                               interval_minutes=5)
+        save(self.paths, original)
+        launcher = self.base / "coinpaper-lite"
+        launcher.write_text("#!/bin/sh\nexit 0\n")
+        launcher.chmod(0o755)
+        service_file, timer_file = write_units(
+            self.paths, original, launcher, self.env)
+        baseline = {
+            path: path.read_bytes()
+            for path in (self.paths.config_file, service_file, timer_file)
+        }
+        calls = []
+
+        def fake_systemctl(args, env):
+            calls.append(list(args))
+            if args == ["restart", "coinpaper-lite.timer"]:
+                return False, "restart failed"
+            return True, None
+
+        updated = make_config(
+            scene="Zen", city="Moscow", interval_minutes=7,
+            desktop="cinnamon", language="ru")
+        with patch.object(settings, "_systemctl", side_effect=fake_systemctl), \
+                patch.object(settings, "_run_apply") as run_apply:
+            with self.assertRaises(settings.SettingsError) as raised:
+                settings.save_settings(
+                    self.env, updated, launcher=launcher,
+                    systemctl=True, apply=True)
+        run_apply.assert_not_called()
+        self.assertIn("restart", str(raised.exception))
+        self.assertIn("restored", str(raised.exception))
+        for path, content in baseline.items():
+            self.assertEqual(path.read_bytes(), content)
+        self.assertEqual(calls.count(["daemon-reload"]), 2)
+        self.assertIn(["restart", "coinpaper-lite.timer"], calls)
+
     def test_settings_command_is_registered(self):
         parser = build_parser()
         args = parser.parse_args(["settings"])

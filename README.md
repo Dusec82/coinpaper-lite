@@ -157,6 +157,12 @@ and measurements in `$XDG_STATE_HOME/coinpaper-lite`, and quote caches in
 `$XDG_CACHE_HOME/coinpaper-lite`. All of them remain after removing the
 application.
 
+An existing `backup.json` belongs to the desktop that captured it. If the
+configured adapter, or the session detected for `desktop=auto`, changes, the
+cycle stops with an error before rendering and leaves the backup untouched so
+the original wallpaper settings are not lost. Restore the wallpaper in the
+original desktop session first, then run the cycle in the new desktop.
+
 ## Desktops
 
 | Desktop | Change | Saved for restore |

@@ -158,12 +158,34 @@ def save_settings(env=None, data=None, *, launcher=None, systemctl=True,
             ("enabled", ["enable", "coinpaper-lite.timer"]),
             ("restarted", ["restart", "coinpaper-lite.timer"]),
         )
+        failed_step = None
+        failure = None
         for key, args in steps:
             ok, error = _systemctl(args, env)
             result["systemd"][key] = ok
             if not ok:
                 result["systemd"]["error"] = error
+                failed_step = key
+                failure = error
                 break
+        if failure is not None:
+            _restore_files(snapshot)
+            rollback_errors = []
+            if result["systemd"]["reloaded"]:
+                timer_path = paths.config_home / "systemd/user/coinpaper-lite.timer"
+                if result["systemd"]["enabled"] and snapshot.get(timer_path) is None:
+                    ok, error = _systemctl(["disable", "coinpaper-lite.timer"], env)
+                    if not ok:
+                        rollback_errors.append("disable: " + str(error))
+                ok, error = _systemctl(["daemon-reload"], env)
+                if not ok:
+                    rollback_errors.append("daemon-reload: " + str(error))
+            message = (
+                f"systemd timer update failed at {failed_step}: {failure}; "
+                "configuration and units restored")
+            if rollback_errors:
+                message += " (rollback warning: " + "; ".join(rollback_errors) + ")"
+            raise SettingsError(message)
     if apply:
         result["apply"] = _run_apply(chosen, env, timeout)
     return result
