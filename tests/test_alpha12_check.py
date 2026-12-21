@@ -438,6 +438,74 @@ class Alpha12CheckTest(unittest.TestCase):
             self.assertEqual(config_file.stat().st_mode & 0o777, 0o640)
             self.assertEqual(config_file.stat().st_ino, before_inode)
 
+    def test_main_refusal_before_install_preserves_empty_config_dir(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            config_dir = base / "home/.config/coinpaper-lite"
+            config_dir.mkdir(parents=True)
+            log_path = base / "check.log"
+            missing = base / "missing.zip"
+            output = io.StringIO()
+            with patch.dict(os.environ, {"HOME": str(base / "home")},
+                            clear=True), \
+                    patch.object(
+                        sys, "argv",
+                        ["xfce-alpha12-check.py",
+                         "--archive-alpha11", str(missing),
+                         "--archive-alpha12", str(missing),
+                         "--log", str(log_path)]), \
+                    patch.object(self.script, "finalize_check") as finalize, \
+                    contextlib.redirect_stdout(output):
+                code = self.script.main()
+            self.assertEqual(code, 1)
+            self.assertIn("RESULT FAIL", log_path.read_text(encoding="utf-8"))
+            finalize.assert_not_called()
+            self.assertTrue(config_dir.is_dir())
+            self.assertEqual(list(config_dir.iterdir()), [])
+
+    def test_main_refusal_before_install_preserves_parallel_config_change(self):
+        for original_exists in (True, False):
+            with self.subTest(original_exists=original_exists), \
+                    TemporaryDirectory() as directory:
+                base = Path(directory)
+                home = base / "home"
+                config_dir = home / ".config/coinpaper-lite"
+                config_dir.mkdir(parents=True)
+                config_file = config_dir / "config.json"
+                if original_exists:
+                    config_file.write_bytes(b'{"scene": "Landscape"}\n')
+                    config_file.chmod(0o640)
+                new_bytes = b'{"scene": "Aurora"}\n'
+                new_mode = 0o600
+
+                def concurrent_change(*args):
+                    config_file.write_bytes(new_bytes)
+                    config_file.chmod(new_mode)
+                    raise self.script.CheckError("архив не найден")
+
+                log_path = base / "check.log"
+                output = io.StringIO()
+                with patch.dict(os.environ, {"HOME": str(home)},
+                                clear=True), \
+                        patch.object(
+                            sys, "argv",
+                            ["xfce-alpha12-check.py",
+                             "--log", str(log_path)]), \
+                        patch.object(
+                            self.script, "find_archive",
+                            side_effect=concurrent_change), \
+                        patch.object(
+                            self.script, "finalize_check") as finalize, \
+                        contextlib.redirect_stdout(output):
+                    code = self.script.main()
+                self.assertEqual(code, 1)
+                self.assertIn(
+                    "RESULT FAIL", log_path.read_text(encoding="utf-8"))
+                finalize.assert_not_called()
+                self.assertEqual(config_file.read_bytes(), new_bytes)
+                self.assertEqual(
+                    config_file.stat().st_mode & 0o777, new_mode)
+
 
 if __name__ == "__main__":
     unittest.main()

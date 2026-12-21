@@ -447,12 +447,14 @@ def wait_for_cycle(log, paths, count_before, timeout):
     raise CheckError(f"таймер не выполнил успешный цикл за {timeout} с")
 
 
-def install_archive(log, archive):
+def install_archive(log, archive, *, on_start=None):
     with tempfile.TemporaryDirectory(prefix="coinpaper-lite-mate-check-") as temp:
         extract_archive(archive, temp)
         installer = Path(temp) / "install.sh"
         if not installer.is_file():
             raise CheckError(f"в архиве {archive.name} нет install.sh")
+        if on_start is not None:
+            on_start()
         code = run_stream(
             ["sh", str(installer), "--setup-venv"], log, cwd=temp)
         if code != 0:
@@ -516,11 +518,11 @@ def check_installed_basics(log, paths, original_value):
     log.ok("приложение, ярлык и gsettings указывают на current.png")
 
 
-def stage_install(log, paths, archive):
+def stage_install(log, paths, archive, *, on_start=None):
     log.section("Установка alpha.12 и исходные обои")
     _, original = get_picture()
     log.info(f"обои до установки: {original!r}")
-    install_archive(log, archive)
+    install_archive(log, archive, on_start=on_start)
     stop_timer(log)
     check_installed_basics(log, paths, original)
     return original
@@ -789,6 +791,12 @@ def main():
         return 1
     paths = Paths()
     original_config = None
+    install_started = False
+
+    def mark_install_started():
+        nonlocal install_started
+        install_started = True
+
     result = "FAIL"
     try:
         log.section(f"Короткая проверка Coinpaper Lite {VERSION} в MATE")
@@ -796,7 +804,8 @@ def main():
         archive = find_archive(args.archive)
         verify_checksum(archive, log)
         check_environment(log, paths)
-        original_value = stage_install(log, paths, archive)
+        original_value = stage_install(
+            log, paths, archive, on_start=mark_install_started)
         stage_changes(log, paths)
         stage_timer(log, paths, args.wait_timeout)
         stage_uninstall(log, paths, original_value)
@@ -808,7 +817,7 @@ def main():
         log.fail("проверка прервана пользователем")
     finally:
         try:
-            if original_config is not None:
+            if original_config is not None and install_started:
                 result = finalize_check(log, paths, original_config, result)
         finally:
             log._write("")

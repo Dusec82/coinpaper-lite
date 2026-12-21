@@ -521,12 +521,14 @@ def wait_for_cycle(log, paths, count_before, timeout):
     raise CheckError(f"таймер не выполнил успешный цикл за {timeout} с")
 
 
-def install_archive(log, archive, *, label):
+def install_archive(log, archive, *, label, on_start=None):
     with tempfile.TemporaryDirectory(prefix="coinpaper-lite-check-") as temp:
         extract_archive(archive, temp)
         installer = Path(temp) / "install.sh"
         if not installer.is_file():
             raise CheckError(f"в архиве {archive.name} нет install.sh")
+        if on_start is not None:
+            on_start()
         code = run_stream(
             ["sh", str(installer), "--setup-venv"], log, cwd=temp,
             timeout=1800)
@@ -562,13 +564,13 @@ def check_venv(log, paths, *, expected_after_uninstall=False):
         log.ok(f"виртуальное окружение сохранено: {paths.venv}")
 
 
-def stage_update(log, paths, archive11, archive12):
+def stage_update(log, paths, archive11, archive12, *, on_start=None):
     log.section("Обновление с alpha.11 и сохранение настроек")
     before_wallpaper = xfce_snapshot()
     log.info("обои до установки:")
     for line in xfce_entry_lines(before_wallpaper):
         log.info(line)
-    install_archive(log, archive11, label=PREVIOUS)
+    install_archive(log, archive11, label=PREVIOUS, on_start=on_start)
     stop_timer(log)
     check_installed_basics(log, paths, PREVIOUS)
     backup = read_json(paths.backup)
@@ -600,7 +602,7 @@ def stage_update(log, paths, archive11, archive12):
         raise CheckError("alpha.11 не сохранила пользовательские настройки")
     log.ok("alpha.11: пользовательские настройки Landscape/ETH/7D сохранены")
 
-    install_archive(log, archive12, label=VERSION)
+    install_archive(log, archive12, label=VERSION, on_start=on_start)
     stop_timer(log)
     check_installed_basics(log, paths, VERSION)
     upgraded_config = read_config(paths)
@@ -900,6 +902,12 @@ def main():
         return 1
     paths = Paths()
     original_config = None
+    install_started = False
+
+    def mark_install_started():
+        nonlocal install_started
+        install_started = True
+
     result = "FAIL"
     try:
         log.section(f"Короткая проверка Coinpaper Lite {VERSION} в XFCE")
@@ -909,7 +917,9 @@ def main():
         verify_checksum(archive11, log)
         verify_checksum(archive12, log)
         check_environment(log, paths)
-        before_wallpaper = stage_update(log, paths, archive11, archive12)
+        before_wallpaper = stage_update(
+            log, paths, archive11, archive12,
+            on_start=mark_install_started)
         stage_changes(log, paths)
         stage_timer(log, paths, args.wait_timeout)
         stage_uninstall(log, paths, before_wallpaper)
@@ -921,7 +931,7 @@ def main():
         log.fail("проверка прервана пользователем")
     finally:
         try:
-            if original_config is not None:
+            if original_config is not None and install_started:
                 result = finalize_check(log, paths, original_config, result)
         finally:
             log._write("")
