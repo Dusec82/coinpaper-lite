@@ -1,6 +1,6 @@
-# Coinpaper Lite · 0.1.0-alpha.12
+# Coinpaper Lite · 0.1.0-beta.1
 
-[Русский](README.ru.md) · [Changes since alpha.11](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since alpha.12](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -8,14 +8,16 @@ desktop background. Scene, asset, range, city and timing are changed manually
 in a PySide6 settings window or from the CLI; there is no automatic scene
 rotation. No resident process or animated renderer is left behind.
 
-This is a local alpha build. Desktop adapters have been tested with real
-gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
-Live sessions were verified on Linux Mint (Cinnamon), Ubuntu (GNOME, Wayland),
-Linux Mint (XFCE, including two monitors, scaling, sleep and reboot), Linux
-Mint (MATE) and Lubuntu (LXQt). The short alpha.12 checks passed on Linux Mint
-XFCE (update from alpha.11) and Linux Mint MATE (fresh installation); on MATE
-the user also confirmed that the exchange label is visible above the bottom
-panel. Remaining limitations are listed in [limits and testing](#limits-and-testing).
+This is the first public beta release (0.1.0-beta.1). Its application code is
+unchanged from the verified alpha.12 build apart from the version string and
+documentation. Desktop adapters have been tested with real gsettings via the
+keyfile backend and with simulated XFCE and LXQt commands. Live sessions were
+verified on Linux Mint (Cinnamon), Ubuntu (GNOME, Wayland), Linux Mint (XFCE,
+including two monitors, scaling, sleep and reboot), Linux Mint (MATE) and
+Lubuntu (LXQt). The short alpha.12 checks passed on Linux Mint XFCE (update
+from alpha.11) and Linux Mint MATE (fresh installation); on MATE the user also
+confirmed that the exchange label is visible above the bottom panel. Remaining
+limitations are listed in [limits and testing](#limits-and-testing).
 
 ## Requirements
 
@@ -37,7 +39,7 @@ panel. Remaining limitations are listed in [limits and testing](#limits-and-test
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-alpha.12.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-beta.1.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -217,9 +219,10 @@ virtualenv.
 
 ## Limits and testing
 
-Live verification results are summarized below. "Short check" refers to the
-automated alpha.12 hardware kit; it does not replace the manual scenarios
-listed in the last column.
+Live verification results are summarized below. They were obtained on the
+alpha.12 build; beta.1 keeps the same application code apart from the version
+and documentation. "Short check" refers to the automated alpha.12 hardware kit;
+it does not replace the manual scenarios listed in the last column.
 
 | Environment | Lite versions | Verified live scenarios | Remaining limits |
 |---|---|---|---|
@@ -233,7 +236,7 @@ listed in the last column.
   runs; each timer run starts a short Python and Qt process.
 - A failed quote refresh keeps the last valid frame workflow and marks it
   stale after 15 minutes. A failed render keeps the previous wallpaper file.
-- The alpha was measured on the development laptop with cached synthetic
+- The application was measured on the development laptop with cached synthetic
   quotes in fresh processes. A 1280×720 Landscape cycle averaged 0.99 s wall
   clock, 0.76 s CPU including interpreter startup and 166 MiB peak RSS; at a
   5-minute interval that is about 0.25% of one logical core. At 1920×1080
@@ -272,7 +275,8 @@ the sandbox for the Core delivery tests.
 ### Short live checks for alpha.12
 
 Portable hardware-check kits are built with `python3 -B build-alpha12-kits.py`
-after the final alpha.12 archive exists.
+after the final alpha.12 archive exists. They remain historical check materials
+for the preserved alpha.12 archives and are not rebuilt for beta.1.
 
 The XFCE kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for the
 short Linux Mint XFCE check and contains:
@@ -321,6 +325,9 @@ manual. In a MATE session, with the same checksum and cleanup preparation, run
 `python3 -B mate-alpha12-check.py`; the script finds the archive next to itself
 and writes `~/coinpaper-lite-mate-alpha12-check.log`. See
 `README.mate-alpha12-check.ru.md` for the detailed sequence.
+
+The verified alpha.12 application archive and the XFCE and MATE kits are kept
+unchanged with their `SHA256SUMS` in `dist/verified-alpha12/`.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance

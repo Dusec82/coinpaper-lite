@@ -1,3 +1,25 @@
+# Coinpaper Lite 0.1.0-beta.1 — changes since 0.1.0-alpha.12
+
+## Release
+
+- First public beta release of Coinpaper Lite.
+- Application version raised to 0.1.0-beta.1.
+- Bundled Coinpaper Core remains v0.1.1
+  (`ae8b8e7effbec711a03c431a464a0f8deeaec0cd`); its 27 files, `core.lock` and
+  license materials are unchanged.
+- Installation, update, uninstall, settings, rendering and desktop adapter code
+  is unchanged from 0.1.0-alpha.12.
+
+## Documentation and checks
+
+- README.md and README.ru.md updated for beta.1 with verified XFCE and MATE
+  alpha.12 results, the live-verification table and remaining limitations.
+- Added the automated Linux Mint MATE alpha.12 short-check kit and hardened the
+  alpha.12 XFCE and MATE check scripts: symlink-safe log and configuration
+  handling, propagated `systemctl stop` errors, and no configuration restore
+  before installation starts.
+- Added bilingual release notes for the first public beta release.
+
 # Coinpaper Lite 0.1.0-alpha.12 — changes since 0.1.0-alpha.11
 
 ## Core

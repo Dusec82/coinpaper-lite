@@ -82,7 +82,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("0.1.0-alpha.12", version.stdout)
+        self.assertIn("0.1.0-beta.1", version.stdout)
         desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
         desktop_text = desktop.read_text()
         self.assertIn("Exec=" + str(launcher) + " settings", desktop_text)
@@ -451,7 +451,7 @@ class InstallTest(unittest.TestCase):
         init = package / "__init__.py"
         init.write_text(
             '"""Coinpaper Lite: source checkout."""\n'
-            '__version__ = "0.1.0-alpha.12"\n')
+            '__version__ = "0.1.0-beta.1"\n')
         wrapper = self.data_dir / "coinpaper-lite"
         wrapper.write_text("#!/usr/bin/env python3\n")
         marker = self.data_dir / "source-marker.txt"
@@ -483,10 +483,10 @@ class InstallTest(unittest.TestCase):
         def owned_package(path, marker):
             path.mkdir(parents=True)
             (path / "install.json").write_text(
-                json.dumps({"version": "0.1.0-alpha.12"}))
+                json.dumps({"version": "0.1.0-beta.1"}))
             (path / "coinpaper_lite").mkdir()
             (path / "coinpaper_lite/__init__.py").write_text(
-                '"""Coinpaper Lite"""\n__version__ = "0.1.0-alpha.12"\n')
+                '"""Coinpaper Lite"""\n__version__ = "0.1.0-beta.1"\n')
             (path / "coinpaper-lite").write_text("#!/bin/sh\n")
             (path / marker).write_text(marker)
 
