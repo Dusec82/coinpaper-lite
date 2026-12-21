@@ -91,10 +91,11 @@ are removed. Configuration, measurements and the virtualenv remain unless
   monitors; per-monitor scenes are not included.
 - Scenes, assets, ranges, city and interval are changed manually; there is no
   automatic rotation.
-- Live alpha.12/beta.1 coverage is limited to Linux Mint XFCE and MATE; earlier
-  live sessions covered Cinnamon, GNOME and LXQt on earlier versions. Scaling,
-  sleep, reboot, multi-monitor and the full MATE manual checklist were not
-  repeated for every desktop, and `--remove-venv` was not run live.
+- Live alpha.12 coverage is limited to Linux Mint XFCE and MATE; earlier live
+  sessions covered Cinnamon, GNOME and LXQt on earlier versions. Beta.1 was
+  verified only in isolation and was not run in a live desktop session.
+  Scaling, sleep, reboot, multi-monitor and the full MATE manual checklist were
+  not repeated for every desktop, and `--remove-venv` was not run live.
 - An existing wallpaper backup belongs to the desktop that created it. Restore
   the wallpaper in the original desktop session before switching desktops.
 - Requests send only the instrument, interval and time bounds to public
