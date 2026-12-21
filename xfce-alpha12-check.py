@@ -6,6 +6,7 @@ changes, timer, uninstall, default virtualenv preservation and wallpaper
 restore. It does not test multiple monitors, scaling, sleep or reboot.
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -33,7 +35,27 @@ class CheckError(RuntimeError):
 class Log:
     def __init__(self, path):
         self.path = Path(path)
-        self.stream = self.path.open("w", encoding="utf-8")
+        if self.path.is_symlink():
+            raise CheckError(
+                f"журнал {self.path} является символической ссылкой; "
+                "запись в него запрещена")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(self.path, flags, 0o666)
+        except OSError as error:
+            if error.errno == errno.ELOOP or self.path.is_symlink():
+                raise CheckError(
+                    f"журнал {self.path} является символической ссылкой; "
+                    "запись в него запрещена") from None
+            raise CheckError(
+                f"не удалось открыть журнал {self.path}: {error}") from None
+        try:
+            self.stream = os.fdopen(descriptor, "w", encoding="utf-8")
+        except BaseException:
+            os.close(descriptor)
+            raise
         self.passed = 0
         self.failed = 0
         self.skipped = 0
@@ -672,25 +694,86 @@ def stage_timer(log, paths, timeout):
         f"{config['scene']} {config['symbol']}/{config['period']}")
 
 
+def check_config_destination(paths):
+    parent = paths.config_file.parent
+    if parent.is_symlink():
+        raise CheckError(
+            f"каталог конфигурации {parent} является символической ссылкой; "
+            "изменение config.json отменено")
+    try:
+        info = paths.config_file.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise CheckError(
+            f"не удалось проверить {paths.config_file}: {error}") from None
+    if stat.S_ISLNK(info.st_mode):
+        raise CheckError(
+            f"config.json подменён символической ссылкой ({paths.config_file}); "
+            "изменение конфигурации отменено")
+    if not stat.S_ISREG(info.st_mode):
+        raise CheckError(
+            f"config.json не является обычным файлом ({paths.config_file}); "
+            "изменение конфигурации отменено")
+    return info
+
+
 def restore_original_config(log, paths, original, *, app_installed=False):
-    if not original:
+    destination = check_config_destination(paths)
+    if original is None:
         return
     if isinstance(original, tuple):
         data, mode = original
-        paths.config_file.parent.mkdir(parents=True, exist_ok=True)
-        paths.config_file.write_bytes(data)
-        os.chmod(paths.config_file, mode)
+        parent = paths.config_file.parent
+        if not parent.exists():
+            parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        elif not parent.is_dir():
+            raise CheckError(
+                f"каталог конфигурации {parent} не является каталогом")
+        destination = check_config_destination(paths)
+        if destination is not None:
+            try:
+                current = paths.config_file.read_bytes()
+            except OSError as error:
+                raise CheckError(
+                    f"не удалось прочитать {paths.config_file}: {error}") from None
+            if current == data and destination.st_mode & 0o777 == mode:
+                log.ok("исходный config.json не изменился")
+                return
+        descriptor, temporary = tempfile.mkstemp(
+            dir=parent, prefix="." + paths.config_file.name + ".",
+            suffix=".tmp")
+        try:
+            try:
+                stream = os.fdopen(descriptor, "wb")
+            except BaseException:
+                os.close(descriptor)
+                raise
+            with stream:
+                os.fchmod(stream.fileno(), mode)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            check_config_destination(paths)
+            os.replace(temporary, paths.config_file)
+            temporary = None
+        finally:
+            if temporary is not None:
+                try:
+                    os.unlink(temporary)
+                except FileNotFoundError:
+                    pass
         log.ok("исходный config.json восстановлен")
     elif original == "absent":
         if app_installed:
             log.info("config.json создан проверкой и сохранён, "
                      "так как приложение осталось установленным")
             return
-        if paths.config_file.exists() or paths.config_file.is_symlink():
+        if destination is not None:
             paths.config_file.unlink()
             log.ok("config.json удалён, так как его не было до проверки")
         try:
-            paths.config_dir.rmdir()
+            paths.config_file.parent.rmdir()
         except OSError:
             pass
 
@@ -754,12 +837,32 @@ def stage_uninstall(log, paths, before_wallpaper):
 
 
 def find_backup_original_config(paths):
-    if paths.config_file.is_file() and not paths.config_file.is_symlink():
-        return (paths.config_file.read_bytes(),
-                paths.config_file.stat().st_mode & 0o777)
-    if paths.config_file.is_symlink():
-        return None
-    return "absent"
+    parent = paths.config_file.parent
+    if parent.is_symlink():
+        raise CheckError(
+            f"каталог конфигурации {parent} является символической ссылкой; "
+            "проверка остановлена без изменения конфигурации")
+    try:
+        info = paths.config_file.lstat()
+    except FileNotFoundError:
+        return "absent"
+    except OSError as error:
+        raise CheckError(
+            f"не удалось проверить {paths.config_file}: {error}") from None
+    if stat.S_ISLNK(info.st_mode):
+        raise CheckError(
+            f"config.json является символической ссылкой ({paths.config_file}); "
+            "проверка остановлена без изменения конфигурации")
+    if not stat.S_ISREG(info.st_mode):
+        raise CheckError(
+            f"config.json не является обычным файлом ({paths.config_file}); "
+            "проверка остановлена без изменения конфигурации")
+    try:
+        data = paths.config_file.read_bytes()
+    except OSError as error:
+        raise CheckError(
+            f"не удалось прочитать {paths.config_file}: {error}") from None
+    return (data, info.st_mode & 0o777)
 
 
 def application_present(paths):
@@ -789,12 +892,18 @@ def main():
     parser.add_argument("--log", default=str(Path.home() / DEFAULT_LOG))
     parser.add_argument("--wait-timeout", type=int, default=120)
     args = parser.parse_args()
-    log = Log(args.log)
+    try:
+        log = Log(args.log)
+    except CheckError as error:
+        print("FAIL  " + str(error))
+        print("RESULT FAIL")
+        return 1
     paths = Paths()
-    original_config = find_backup_original_config(paths)
+    original_config = None
     result = "FAIL"
     try:
         log.section(f"Короткая проверка Coinpaper Lite {VERSION} в XFCE")
+        original_config = find_backup_original_config(paths)
         archive11 = find_archive(ARCHIVE11, args.archive_alpha11)
         archive12 = find_archive(ARCHIVE12, args.archive_alpha12)
         verify_checksum(archive11, log)
@@ -812,7 +921,8 @@ def main():
         log.fail("проверка прервана пользователем")
     finally:
         try:
-            result = finalize_check(log, paths, original_config, result)
+            if original_config is not None:
+                result = finalize_check(log, paths, original_config, result)
         finally:
             log._write("")
             log._write(f"PASS={log.passed} FAIL={log.failed} SKIP={log.skipped}")
