@@ -11,9 +11,11 @@ rotation. No resident process or animated renderer is left behind.
 This is a local alpha build. Desktop adapters have been tested with real
 gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
 Live sessions were verified on Linux Mint (Cinnamon), Ubuntu (GNOME, Wayland),
-Linux Mint (XFCE, including two monitors, scaling, sleep and reboot) and Lubuntu
-(LXQt). A live MATE session and some scenarios on other desktops still need
-manual verification; see [limits](#limits-and-testing).
+Linux Mint (XFCE, including two monitors, scaling, sleep and reboot), Linux
+Mint (MATE) and Lubuntu (LXQt). The short alpha.12 checks passed on Linux Mint
+XFCE (update from alpha.11) and Linux Mint MATE (fresh installation); on MATE
+the user also confirmed that the exchange label is visible above the bottom
+panel. Remaining limitations are listed in [limits and testing](#limits-and-testing).
 
 ## Requirements
 
@@ -215,6 +217,18 @@ virtualenv.
 
 ## Limits and testing
 
+Live verification results are summarized below. "Short check" refers to the
+automated alpha.12 hardware kit; it does not replace the manual scenarios
+listed in the last column.
+
+| Environment | Lite versions | Verified live scenarios | Remaining limits |
+|---|---|---|---|
+| Linux Mint 22.3, Cinnamon, X11, 1920×1080 | alpha.2, alpha.4, alpha.5 → alpha.6 | Fresh install with a managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration, backup and virtualenv, settings window opened from the menu (alpha.4/alpha.5), uninstall and wallpaper restore | alpha.12 was not run live; scaling, sleep, reboot and a second monitor were not tested |
+| Ubuntu 26.10, GNOME, Wayland, 3072×1728 | alpha.5 → alpha.6 | Install with an existing virtualenv, update preserving configuration, backup and virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore | alpha.12 was not run live; scaling, sleep, reboot and a second monitor were not tested |
+| Linux Mint, XFCE, X11, 1920×1080 | alpha.7, alpha.10, alpha.11, alpha.12 | alpha.7: installation, timer, visual check and restore. alpha.10: two active monitors from installation, sleep and reboot. alpha.11: eDP-1 with HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: short check of update alpha.11 → alpha.12, all scenes, timer, uninstall and restore (35 PASS) | The alpha.12 short check used one monitor and did not repeat scaling, sleep or reboot; an earlier alpha.10 hotplug attempt failed before fixes |
+| Linux Mint, MATE, 1920×1080 | alpha.7; alpha.12 | alpha.12 short check: fresh install with managed virtualenv and PySide6 6.12.1, saved `picture-filename` backup, all five scenes with live Coinbase, timer cycle, uninstall preserving virtualenv, configuration and measurements, wallpaper restore (27 PASS); user confirmed that the exchange label is visible above the bottom panel | Update from alpha.11 was not run live in MATE; the manual checklist items (settings window, scaling, sleep, reboot, second monitor) were not covered by the short check |
+| Lubuntu 26.04.1 LTS, LXQt, X11, 1920×1080 | alpha.9 | QEMU/KVM: install, live Coinbase timer, wallpaper restore. Physical laptop: install with managed virtualenv, live timer, visible label above the panel, uninstall and system wallpaper restore (37 and 38 PASS) | alpha.12 was not run live; scaling, sleep, reboot and a second monitor were not tested |
+
 - Only one frame is rendered per cycle. Idle CPU and RAM are zero between
   runs; each timer run starts a short Python and Qt process.
 - A failed quote refresh keeps the last valid frame workflow and marks it
@@ -232,9 +246,9 @@ virtualenv.
   monitors connected after the backup, LXQt, single-frame rendering, stale
   frames, locking, backup/restore, CLI, install and core delivery, extended
   script helpers, plus the settings window offscreen and the settings/apply
-  path. Live sessions were verified on Cinnamon, GNOME, XFCE and LXQt; MATE and
-  some scaling, sleep, reboot and physical-monitor scenarios on other desktops
-  still require manual checks.
+  path. Live sessions and short checks are summarized in the table above;
+  scaling, sleep, reboot and physical-monitor scenarios were tested only on
+  XFCE, and alpha.12 was not run live on Cinnamon, GNOME or LXQt.
 - Requests send only the instrument, interval and time bounds to public
   exchanges. No credentials are used. City lookup is local.
 
@@ -255,12 +269,13 @@ totals. Exit codes are 0 for PASS, 1 for FAIL and 2 for INCOMPLETE (skipped
 checks). When `../coinpaper-core` is present, it is mounted read-only inside
 the sandbox for the Core delivery tests.
 
-### Short XFCE live check for alpha.12
+### Short live checks for alpha.12
 
-The portable kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for
-the short Linux Mint XFCE hardware check. It is built with
-`python3 -B build-alpha12-kits.py` after the final alpha.12 archive exists.
-The kit contains:
+Portable hardware-check kits are built with `python3 -B build-alpha12-kits.py`
+after the final alpha.12 archive exists.
+
+The XFCE kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for the
+short Linux Mint XFCE check and contains:
 
 - `coinpaper-lite-0.1.0-alpha.12.zip` — the application archive under test;
 - `coinpaper-lite-0.1.0-alpha.11.zip` — the preserved alpha.11 baseline archive;
@@ -268,11 +283,11 @@ The kit contains:
 - `SHA256SUMS` — checksums of the kit files;
 - `README.ru.md` — the instruction from `README.xfce-alpha12-check.ru.md`.
 
-The script checks update from alpha.11, preservation of user settings and
+The XFCE script checks update from alpha.11, preservation of user settings and
 `backup.json`, changing every scene, asset and period, timer operation,
 uninstall, default virtualenv preservation and restoration of the original
-wallpapers. Multi-monitor, scaling, sleep and reboot tests are not included in
-the short kit.
+wallpapers. It passed 35 checks on Linux Mint XFCE (1920×1080); multi-monitor,
+scaling, sleep and reboot tests are not included in the short kit.
 
 Before running, remove an installed Lite with
 `~/.local/bin/coinpaper-lite uninstall`, unpack the kit, verify
@@ -286,9 +301,26 @@ The script finds the archives next to itself and writes the log to
 `~/coinpaper-lite-xfce-alpha12-check.log`. See
 `README.xfce-alpha12-check.ru.md` for the detailed sequence.
 
-For Linux Mint MATE there is a separate manual checklist,
-[MATE-CHECKLIST.ru.md](MATE-CHECKLIST.ru.md), included in
-`dist/Coinpaper-Lite-MATE-alpha12-Test.zip`.
+The MATE kit `dist/Coinpaper-Lite-MATE-alpha12-Test.zip` is intended for the
+short Linux Mint MATE check and contains:
+
+- `coinpaper-lite-0.1.0-alpha.12.zip` — the application archive under test;
+- `mate-alpha12-check.py` — the short check script;
+- `README.ru.md` — the instruction from `README.mate-alpha12-check.ru.md`;
+- `CHECKLIST.ru.md` — the additional manual
+  [MATE-CHECKLIST.ru.md](MATE-CHECKLIST.ru.md);
+- `SHA256SUMS` — checksums of the kit files.
+
+The MATE script checks fresh installation with a managed virtualenv, the saved
+`picture-filename` backup, all five scenes, timer operation, uninstall,
+default virtualenv preservation and restoration of the original wallpaper. It
+passed 27 checks on Linux Mint MATE (1920×1080); the user also confirmed that
+the exchange label is visible above the bottom panel. The settings window
+checklist and scaling, sleep, reboot and second-monitor scenarios remain
+manual. In a MATE session, with the same checksum and cleanup preparation, run
+`python3 -B mate-alpha12-check.py`; the script finds the archive next to itself
+and writes `~/coinpaper-lite-mate-alpha12-check.log`. See
+`README.mate-alpha12-check.ru.md` for the detailed sequence.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance
