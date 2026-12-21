@@ -10,12 +10,11 @@ rotation. No resident process or animated renderer is left behind.
 
 This is the first public beta release (0.1.0-beta.1). Its application code is
 unchanged from the verified alpha.12 build apart from the version string and
-documentation. Desktop adapters have been tested with real gsettings via the
-keyfile backend and with simulated XFCE and LXQt commands. Live sessions were
-verified on Linux Mint (Cinnamon), Ubuntu (GNOME, Wayland), Linux Mint (XFCE,
-including two monitors, scaling, sleep and reboot), Linux Mint (MATE) and
-Lubuntu (LXQt). The short alpha.12 checks passed on Linux Mint XFCE (update
-from alpha.11) and Linux Mint MATE (fresh installation); on MATE the user also
+documentation; beta.1 itself was verified in isolation. Desktop adapters have
+also been tested with real gsettings via the keyfile backend and with simulated
+XFCE and LXQt commands. Hardware checks were made on alpha.12 only in Linux
+Mint XFCE and MATE; earlier Lite versions were tested in live sessions on Linux
+Mint Cinnamon, Ubuntu GNOME Wayland and Lubuntu LXQt. On MATE the user also
 confirmed that the exchange label is visible above the bottom panel. Remaining
 limitations are listed in [limits and testing](#limits-and-testing).
 
@@ -219,10 +218,13 @@ virtualenv.
 
 ## Limits and testing
 
-Live verification results are summarized below. They were obtained on the
-alpha.12 build; beta.1 keeps the same application code apart from the version
-and documentation. "Short check" refers to the automated alpha.12 hardware kit;
-it does not replace the manual scenarios listed in the last column.
+Hardware and live verification results are summarized below. Only alpha.12 has
+new live coverage in this cycle: Linux Mint XFCE (including the alpha.12 short
+check) and Linux Mint MATE. Earlier Lite versions cover Cinnamon, GNOME and
+LXQt. Beta.1 was verified in isolation, not in a new hardware run, and keeps
+the same application code as alpha.12 apart from the version and documentation.
+"Short check" refers to the automated alpha.12 hardware kit; it does not replace
+the manual scenarios listed in the last column.
 
 | Environment | Lite versions | Verified live scenarios | Remaining limits |
 |---|---|---|---|
@@ -251,7 +253,8 @@ it does not replace the manual scenarios listed in the last column.
   script helpers, plus the settings window offscreen and the settings/apply
   path. Live sessions and short checks are summarized in the table above;
   scaling, sleep, reboot and physical-monitor scenarios were tested only on
-  XFCE, and alpha.12 was not run live on Cinnamon, GNOME or LXQt.
+  XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt, and beta.1 was
+  not run live on any desktop; it was verified in isolation.
 - Requests send only the instrument, interval and time bounds to public
   exchanges. No credentials are used. City lookup is local.
 

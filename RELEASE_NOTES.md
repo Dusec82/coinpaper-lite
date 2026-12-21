@@ -30,8 +30,10 @@ the unchanged bundled Core v0.1.1.
 
 ## Verification
 
-Live checks were performed on the 0.1.0-alpha.12 archive, which has the same
-application code as beta.1:
+Hardware and live checks were performed on alpha.12 (Linux Mint XFCE and MATE)
+and on earlier Lite versions (Cinnamon, GNOME and LXQt). Beta.1 was verified in
+isolation, not in a new hardware run, and has the same application code as
+alpha.12 apart from the version and documentation:
 
 - Linux Mint XFCE, X11, 1920×1080: alpha.7, alpha.10, alpha.11 and the alpha.12
   short check (35/35: update from alpha.11, all scenes, timer, uninstall,
@@ -41,13 +43,13 @@ application code as beta.1:
   managed virtualenv and PySide6 6.12.1, all five scenes, timer, uninstall,
   wallpaper restore); the user confirmed the exchange label is visible above
   the bottom panel.
-- Earlier live sessions: Linux Mint 22.3 Cinnamon X11 (alpha.2–alpha.6),
-  Ubuntu 26.10 GNOME Wayland 3072×1728 (alpha.5 → alpha.6) and Lubuntu
-  26.04.1 LTS LXQt X11 (alpha.9).
-- The beta.1 archive was built twice from the release commit with matching
-  SHA-256, verified against Core v0.1.1 with `delivery.py`, and tested in
-  isolation: clean install, update from alpha.12 preserving settings and
-  uninstall with wallpaper restore.
+- Earlier Lite versions in live sessions: Linux Mint 22.3 Cinnamon X11
+  (alpha.2–alpha.6), Ubuntu 26.10 GNOME Wayland 3072×1728 (alpha.5 → alpha.6)
+  and Lubuntu 26.04.1 LTS LXQt X11 (alpha.9).
+- Beta.1 in isolation: the archive was built twice from the release commit with
+  matching SHA-256, verified against Core v0.1.1 with `delivery.py`, and tested
+  with clean install, update from alpha.12 preserving settings, and uninstall
+  with wallpaper restore.
 
 The full environment table and remaining limitations are in
 [README.md](README.md) and [README.ru.md](README.ru.md).
