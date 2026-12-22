@@ -78,10 +78,10 @@ function diffuse(c,x,y,r,tint,alpha) {
     c.fillRect(x-r,y-r,2*r,2*r)
 }
 function cloud(c,x,y,w,h,opacity,seed) {
-    // Layered banks catching light on their upper edges.
+    // Scale the geometry rather than the canvas transform. Large anisotropic
+    // transforms make Qt rasterize these overlapping ellipses very slowly.
     c.save()
     c.translate(x,y)
-    c.scale(w,h)
     const puffs=[]
     for(let i=0;i<34;i++) {
         const f=i/33
@@ -90,7 +90,7 @@ function cloud(c,x,y,w,h,opacity,seed) {
         puffs.push([f,r*(.5+rise),.035+.058*r,r*.52])
     }
     for (let k=0;k<4;k++){
-        const g=c.createLinearGradient(0,-1.7,0,.26)
+        const g=c.createLinearGradient(0,-1.7*h,0,.26*h)
         g.addColorStop(0,Qt.alpha("#fffff4",opacity*.67))
         g.addColorStop(.55,Qt.alpha("#fffef1",opacity*.39))
         g.addColorStop(1,Qt.alpha("#e7f2ef",.015))
@@ -98,11 +98,11 @@ function cloud(c,x,y,w,h,opacity,seed) {
         c.beginPath()
         for (const [f,l,r,b] of puffs) {
             const yy=-l+k*.086, xx=f+.013*k
-            c.moveTo(xx+r,yy)
-            c.ellipse(xx-r,yy-b,r*2,b*2)
+            c.moveTo((xx+r)*w,yy*h)
+            c.ellipse((xx-r)*w,(yy-b)*h,r*2*w,b*2*h)
         }
-        c.moveTo(1.05,-.155)
-        c.ellipse(0,-.52,1.05,.73)
+        c.moveTo(1.05*w,-.155*h)
+        c.ellipse(0,-.52*h,1.05*w,.73*h)
         c.fill()
     }
     c.restore()
