@@ -14,7 +14,17 @@ Item {
     // Colour changes below a tenth of a percentage point are imperceptible
     // in the scenery. The price, ridge and beacon retain full precision.
     readonly property real weather: Math.round(chart.trend*10)/10
-    readonly property var clock: Sky.position(chart.now,width/Math.max(1,height),chart.city)
+    // A five-second step moves the projected sun by less than a pixel at 4K.
+    // Sample the supplied time exactly on first paint and on clock rollback.
+    // Quotes, stale checks and the price animation keep the full host cadence.
+    readonly property double now: chart.now
+    property double skyTime: 0
+    onNowChanged: {
+        if (now < skyTime || now - skyTime >= 5000 || !skyTime)
+            skyTime = now
+    }
+    readonly property var clock: Sky.position(chart.city ? skyTime : now,
+        width/Math.max(1,height),chart.city)
     readonly property int localDay: Seasons.localDay(chart.now,chart.city)
     readonly property var season: Seasons.season(localDay,chart.city)
     readonly property var light: Scenery.lighting(clock,weather,season)

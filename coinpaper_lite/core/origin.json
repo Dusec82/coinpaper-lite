@@ -1,6 +1,6 @@
 {
-  "tag": "v0.1.1",
-  "commit": "ae8b8e7effbec711a03c431a464a0f8deeaec0cd",
+  "tag": "v0.1.2",
+  "commit": "af48175f0d02fae0867d53dc2e4ab3c4b021fa3d",
   "files": {
     "Aurora.qml": "153a48a947424218823a766dc7c6e162183665c95504b834a9780939ee59f679",
     "Chart.qml": "53b45a559e575c142c258be969d59a99ffeca55fa7e343951373ea8aeec65828",
@@ -9,12 +9,12 @@
     "FeedState.qml": "e7053b321c243450a014f3608cb4e36823cb29788009e50235f3c56619c7ebfd",
     "LICENSE": "ed74e4b2b52901feb748b9da4240bc3b61b33d50e1a37901c71120a1fd036ef4",
     "Landscape.js": "0ec02553b0877855ce05ce73972e3dd256c70bb0032bd84e6ee31eb49716af34",
-    "LandscapeLayers.qml": "e2558a04671d4fce907c35348999724794b7f258e01843653798de26a122de1e",
+    "LandscapeLayers.qml": "ba729bccb285f363acaa087a0d6792aded8f0c4e0f5e8a6fe781f30f3362e178",
     "Market.js": "a7dde8194520c066c563e7f5c72a9fb9da70e5935df99d2b8156672f82631eed",
     "ORIGIN.md": "1095c596e599c859a9240b38945460777cdfd99bc80349c8a0ce65f3fd6dbddf",
     "SceneSelection.qml": "789974a05d50987586cc81cfda0e876873ae0d668b03a07d262353224c838881",
     "Seasons.js": "0a95bc8c4c769dfe8386cc37edd3dc9944b6fc2df445235fec618583304ca3b0",
-    "Sky.js": "5fb7d0b77b04894c7c86fac403511ceca7574e649c6251ff8a9c6c19267df4c6",
+    "Sky.js": "b4313f7a24016649a0c3a6169328a5dd64f41d51a1eaf10e6844bfbcfbe684a3",
     "Stage.qml": "fba1e810e8b966a64be0b95fa5c826483c9a06b275fe608725f28d05687f706b",
     "assets.json": "05a4f41f1b04ab7fdc6e7b1e6be83e5f601efa51d8a2fa43e63faf44c2465b47",
     "aurora.frag": "999ef048c79c91cb8b017ee61d16426052fd1bbe69e507265ae44a8cf1852fdb",
@@ -27,7 +27,7 @@
     "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
     "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
     "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
-    "scripts/quotes.py": "a39517e9e6cc3e074c611905f9123bfe8339a82dbba48cc6d6920dc95ff29534",
+    "scripts/quotes.py": "dc29b77c072a2e4383184de0e2b02c3571346202c51f054375761eb7d318ae25",
     "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
   }
 }

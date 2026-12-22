@@ -16,7 +16,7 @@ ALPHA1 = "v0.1.0-alpha.1"
 ALPHA1_SHA = "80c09bb7ba3625f43894f8502e2a3ad7a7e882ba"
 ALPHA2 = "v0.1.0-alpha.2"
 ALPHA2_SHA = "9595b654d597da2b0e60ff5ae3f008b06c6c9796"
-CURRENT = ("v0.1.1", "ae8b8e7effbec711a03c431a464a0f8deeaec0cd")
+CURRENT = ("v0.1.2", "af48175f0d02fae0867d53dc2e4ab3c4b021fa3d")
 STABLE = ("v0.1.0", "923214f2616c45e850d37b888d596a8f38abae88")
 
 
