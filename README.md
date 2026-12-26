@@ -1,6 +1,6 @@
-# Coinpaper Lite · 0.1.0-beta.1
+# Coinpaper Lite · 0.1.0-beta.2
 
-[Русский](README.ru.md) · [Changes since alpha.12](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since beta.1](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -8,17 +8,17 @@ desktop background. Scene, asset, range, city and timing are changed manually
 in a PySide6 settings window or from the CLI; there is no automatic scene
 rotation. No resident process or animated renderer is left behind.
 
-This is the first public beta release line (0.1.0-beta.1), updated to bundled
-Coinpaper Core v0.1.3. The settings window, installer and desktop adapters are
-unchanged; the core update adds the southern-hemisphere Landscape orientation
-and a localized system-clock hint. Beta.1 and this core integration were
-verified in isolation. Desktop adapters have also been tested with real
-gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
-Hardware checks were made on alpha.12 only in Linux Mint XFCE and MATE; earlier
-Lite versions were tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME
-Wayland and Lubuntu LXQt. On MATE the user also confirmed that the exchange
-label is visible above the bottom panel. Remaining limitations are listed in
-[limits and testing](#limits-and-testing).
+This is the second public beta release (0.1.0-beta.2), with bundled Coinpaper
+Core v0.1.3. Compared with beta.1, it adds the southern-hemisphere Landscape
+orientation and a localized system-clock hint; the settings window, installer
+and desktop adapters are unchanged. Beta.1 and beta.2 were verified in
+isolation. Desktop adapters have also been tested with real gsettings via the
+keyfile backend and with simulated XFCE and LXQt commands. Hardware checks were
+made on alpha.12 only in Linux Mint XFCE and MATE; earlier Lite versions were
+tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME Wayland and
+Lubuntu LXQt. On MATE the user also confirmed that the exchange label is visible
+above the bottom panel. Remaining limitations are listed in [limits and
+testing](#limits-and-testing).
 
 ## Requirements
 
@@ -40,7 +40,7 @@ label is visible above the bottom panel. Remaining limitations are listed in
 
 ## Install and update
 
-Extract `coinpaper-lite-0.1.0-beta.1.zip` and run as your desktop user:
+Extract `coinpaper-lite-0.1.0-beta.2.zip` and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -230,8 +230,7 @@ virtualenv.
 Hardware and live verification results are summarized below. Only alpha.12 has
 new live coverage in this cycle: Linux Mint XFCE (including the alpha.12 short
 check) and Linux Mint MATE. Earlier Lite versions cover Cinnamon, GNOME and
-LXQt. Beta.1 was verified in isolation, not in a new hardware run, and keeps
-the same application code as alpha.12 apart from the version and documentation.
+LXQt. Beta.1 and beta.2 were verified in isolation, not in new hardware runs.
 "Short check" refers to the automated alpha.12 hardware kit; it does not replace
 the manual scenarios listed in the last column.
 
@@ -261,10 +260,11 @@ the manual scenarios listed in the last column.
   frames, locking, backup/restore, CLI, install and core delivery, extended
   script helpers, clock-skew hints with cache and offline recovery,
   southern-hemisphere Landscape orientation, plus the settings window offscreen
-  and the settings/apply path. Live sessions and short checks are summarized in the table above;
-  scaling, sleep, reboot and physical-monitor scenarios were tested only on
-  XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt, and beta.1 was
-  not run live on any desktop; it was verified in isolation.
+  and the settings/apply path. Live sessions and short checks are summarized in
+  the table above; scaling, sleep, reboot and physical-monitor scenarios were
+  tested only on XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt,
+  and beta.1 and beta.2 were not run live on any desktop; they were verified in
+  isolation.
 - Requests send only the instrument, interval and time bounds to public
   exchanges. No credentials are used. City lookup is local.
 
@@ -289,7 +289,7 @@ the sandbox for the Core delivery tests.
 
 Portable hardware-check kits are built with `python3 -B build-alpha12-kits.py`
 after the final alpha.12 archive exists. They remain historical check materials
-for the preserved alpha.12 archives and are not rebuilt for beta.1.
+for the preserved alpha.12 archives and are not rebuilt for beta.1 or beta.2.
 
 The XFCE kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for the
 short Linux Mint XFCE check and contains:
@@ -341,6 +341,8 @@ and writes `~/coinpaper-lite-mate-alpha12-check.log`. See
 
 The verified alpha.12 application archive and the XFCE and MATE kits are kept
 unchanged with their `SHA256SUMS` in `dist/verified-alpha12/`.
+The verified beta.1 application archive and its `SHA256SUMS` are kept unchanged
+in `dist/verified-beta.1/`.
 
 `delivery.py` checks [core.lock](core.lock), the file list and every blob
 against the tagged Git objects of `coinpaper-core`. It verifies provenance

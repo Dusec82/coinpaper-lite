@@ -1,4 +1,9 @@
-# Coinpaper Lite — unreleased changes after 0.1.0-beta.1
+# Coinpaper Lite 0.1.0-beta.2 — changes since 0.1.0-beta.1
+
+## Release
+
+- Second public beta release of Coinpaper Lite.
+- Application version raised to 0.1.0-beta.2.
 
 ## Core
 
