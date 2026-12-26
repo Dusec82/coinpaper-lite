@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -93,6 +94,60 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(result["displayed"], scene)
             self.assertEqual((result["width"], result["height"]),
                              (320 + index * 16, 240 + index * 9))
+
+    def test_southern_hemisphere_landscape_clock(self):
+        from PySide6.QtCore import QObject, QUrl
+        from PySide6.QtQuick import QQuickView
+        from PySide6.QtTest import QTest
+        from scripts.cities import search
+        from coinpaper_lite.render import CORE, QML, _application
+
+        _application()
+        view = QQuickView()
+        self.addCleanup(view.deleteLater)
+        view.setResizeMode(QQuickView.SizeRootObjectToView)
+        view.resize(640, 360)
+        view.setSource(QUrl.fromLocalFile(str(QML)))
+        stage = view.rootObject()
+        self.assertIsNotNone(stage, view.errors())
+        for key, value in (
+                ("motion", False), ("mode", "Landscape"),
+                ("inputAssets", (CORE / "assets.json").read_text()),
+                ("inputRows", json.dumps(self.snapshot)),
+                ("now", 1720774800000), ("symbol", "BTC"),
+                ("period", "24H")):
+            self.assertTrue(stage.setProperty(key, value), key)
+        view.show()
+        QTest.qWait(100)
+
+        def clock_for(city_name):
+            self.assertTrue(stage.setProperty("city", search(city_name)[0]))
+            QTest.qWait(100)
+            self.assertEqual(stage.property("displayed"), "Landscape")
+            layers = [obj for obj in stage.findChildren(QObject)
+                      if obj.metaObject().indexOfProperty("clock") >= 0]
+            self.assertEqual(len(layers), 1)
+            return layers[0].property("clock").toVariant()
+
+        # Fixed 2024-07-12T09:00Z cases from Core tests/sky_reference.json:
+        # (azimuth, altitude) in degrees for the Sun and Moon.
+        cases = (
+            (clock_for("Moscow"), False,
+             (165.464615, 55.502495), (98.766468, 4.237719)),
+            (clock_for("Sydney"), True,
+             (281.185404, -23.192841), (309.245527, 43.735835)),
+        )
+        rad = math.pi / 180
+        for clock, south, sun, moon in cases:
+            side = 1 if south else -1
+            for key, (azimuth, altitude) in (("sun", sun), ("moon", moon)):
+                actual = clock if key == "sun" else clock["moon"]
+                expected_x = (.525 + side * .345
+                              * math.sin(azimuth * rad) * math.cos(altitude * rad))
+                expected_y = .455 - .35 * math.sin(altitude * rad)
+                self.assertAlmostEqual(actual["x"], expected_x, delta=0.002)
+                self.assertAlmostEqual(actual["y"], expected_y, delta=0.002)
+        view.close()
 
 
 if __name__ == "__main__":

@@ -143,6 +143,16 @@ def _stale_text(config, env):
     return "STALE DATA"
 
 
+CLOCK_SKEW_HINTS = {
+    "en": "Check the date and time on this computer and try again.",
+    "ru": "Проверьте дату и время на компьютере и повторите попытку.",
+}
+
+
+def clock_skew_hint(config, env=None):
+    return CLOCK_SKEW_HINTS[language(config, env)]
+
+
 def obtain_quote(config, paths, *, offline=False, env=None, clock=time.time):
     quotes, _ = _core_modules()
     env = os.environ if env is None else env
@@ -156,11 +166,16 @@ def obtain_quote(config, paths, *, offline=False, env=None, clock=time.time):
     snapshot = None
     failed = False
     detail = None
+    clock_skew = False
     source = "cache"
     if not offline:
         try:
             snapshot = quotes.refresh(paths.cache_dir, symbol, period)
             source = "live"
+        except quotes.ClockSkewError:
+            failed = True
+            detail = "ClockSkewError"
+            clock_skew = True
         except Exception as error:  # network and validation failures share one fallback
             failed = True
             detail = type(error).__name__
@@ -168,6 +183,8 @@ def obtain_quote(config, paths, *, offline=False, env=None, clock=time.time):
     if snapshot is None:
         snapshot = quotes.read_cache(target, symbol, period, now=now)
     if snapshot is None:
+        if clock_skew:
+            raise ServiceError(clock_skew_hint(config, env))
         message = "no usable quote snapshot"
         if detail:
             message += " (" + detail + ")"
@@ -346,7 +363,8 @@ def _apply_locked(config, paths, *, started, cpu_start, offline, env, clock, set
     except Exception as error:
         record["time"] = _now_iso(now)
         record["epoch"] = now
-        record["error"] = f"{type(error).__name__}: {error}"
+        record["error"] = (str(error) if isinstance(error, ServiceError)
+                           else f"{type(error).__name__}: {error}")
         record["desktop"] = record.get("desktop") or (adapter.name if adapter else None)
     finally:
         if temp_dir is not None:

@@ -8,15 +8,17 @@ desktop background. Scene, asset, range, city and timing are changed manually
 in a PySide6 settings window or from the CLI; there is no automatic scene
 rotation. No resident process or animated renderer is left behind.
 
-This is the first public beta release (0.1.0-beta.1). Its application code is
-unchanged from the verified alpha.12 build apart from the version string and
-documentation; beta.1 itself was verified in isolation. Desktop adapters have
-also been tested with real gsettings via the keyfile backend and with simulated
-XFCE and LXQt commands. Hardware checks were made on alpha.12 only in Linux
-Mint XFCE and MATE; earlier Lite versions were tested in live sessions on Linux
-Mint Cinnamon, Ubuntu GNOME Wayland and Lubuntu LXQt. On MATE the user also
-confirmed that the exchange label is visible above the bottom panel. Remaining
-limitations are listed in [limits and testing](#limits-and-testing).
+This is the first public beta release line (0.1.0-beta.1), updated to bundled
+Coinpaper Core v0.1.3. The settings window, installer and desktop adapters are
+unchanged; the core update adds the southern-hemisphere Landscape orientation
+and a localized system-clock hint. Beta.1 and this core integration were
+verified in isolation. Desktop adapters have also been tested with real
+gsettings via the keyfile backend and with simulated XFCE and LXQt commands.
+Hardware checks were made on alpha.12 only in Linux Mint XFCE and MATE; earlier
+Lite versions were tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME
+Wayland and Lubuntu LXQt. On MATE the user also confirmed that the exchange
+label is visible above the bottom panel. Remaining limitations are listed in
+[limits and testing](#limits-and-testing).
 
 ## Requirements
 
@@ -34,7 +36,7 @@ limitations are listed in [limits and testing](#limits-and-testing).
   be called from cron or any other scheduler.
 - The installer can create a user virtualenv and install PySide6 6.12.1
   without touching system packages. `python3-venv` must be available.
-- No separate core installation is needed; the pinned core is bundled.
+- No separate core installation is needed; the pinned Core v0.1.3 is bundled.
 
 ## Install and update
 
@@ -145,10 +147,17 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
    Bitstamp on failure. After 5 minutes without reported trading volume it
    tries the next exchange. `--offline` or a failed refresh falls back to the
    last valid cache snapshot. Without a usable snapshot the previous wallpaper
-   is left unchanged and the error is logged.
+   is left unchanged and the error is logged. If every exchange fails and at
+   least two exchange clocks agree within 60 seconds while differing from the
+   computer clock by at least five minutes, Lite shows a localized hint to
+   check the computer date and time. A usable cached snapshot is still used
+   instead of the hint, `--offline` does not access the network, and live
+   refreshes resume automatically after the clock is corrected.
 3. The core Qt Quick scene renders a single static frame (`motion: false`) at
    the configured size in an offscreen Qt window. The city comes from the
-   offline index. Data older than 15 minutes is marked as stale by the scene.
+   offline index. Landscape faces south in northern cities and north south of
+   the equator, where the Sun rises on the right. Data older than 15 minutes
+   is marked as stale by the scene.
    The exchange label sits 7.5% of the frame height above the bottom edge
    to leave room for a desktop panel. Match the frame and screen aspect ratios
    to avoid cropping.
@@ -250,8 +259,9 @@ the manual scenarios listed in the last column.
   via a temporary keyfile database, simulated multi-backdrop XFCE including
   monitors connected after the backup, LXQt, single-frame rendering, stale
   frames, locking, backup/restore, CLI, install and core delivery, extended
-  script helpers, plus the settings window offscreen and the settings/apply
-  path. Live sessions and short checks are summarized in the table above;
+  script helpers, clock-skew hints with cache and offline recovery,
+  southern-hemisphere Landscape orientation, plus the settings window offscreen
+  and the settings/apply path. Live sessions and short checks are summarized in the table above;
   scaling, sleep, reboot and physical-monitor scenarios were tested only on
   XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt, and beta.1 was
   not run live on any desktop; it was verified in isolation.

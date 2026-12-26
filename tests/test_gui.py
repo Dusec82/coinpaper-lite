@@ -444,6 +444,17 @@ window.widget.show()
 app.processEvents()
 assert window.widget.grab().save(os.environ["SHOT"], "PNG")
 print(window.status.text())
+from coinpaper_lite import gui
+for source in ("ru", "en"):
+    window.language.setCurrentIndex(window.language.findData("ru"))
+    window._show_result({
+        "systemd": {"error": None},
+        "apply": {"status": "error",
+                  "error": "ServiceError: " + gui.CLOCK_SKEW_HINTS[source]},
+    })
+    assert "Проверьте дату и время на компьютере" in window.status.text(), window.status.text()
+    window.language.setCurrentIndex(window.language.findData("en"))
+    assert "Check the date and time on this computer" in window.status.text(), window.status.text()
 """
         env = dict(self.env, QT_QPA_PLATFORM="offscreen",
                    LITE_ROOT=str(ROOT), SHOT=str(screenshot))

@@ -1,3 +1,33 @@
+# Coinpaper Lite — unreleased changes after 0.1.0-beta.1
+
+## Core
+
+- Bundled Coinpaper Core updated to stable v0.1.3
+  (`342db601c44a591bc9317e9e8f745d26db7d3727`); the exact revision is recorded
+  in `core.lock` and `coinpaper_lite/core/origin.json`.
+- Landscape faces north for cities south of the equator in the bundled Core;
+  no Lite scene or QML adapter changes are needed.
+- Quote refresh failures caused by exchange clock evidence raise
+  `ClockSkewError` in the bundled Core.
+
+## Quotes and clock hint
+
+- Lite catches `ClockSkewError` and, when no usable cache exists, reports a
+  localized English or Russian hint to check the computer date and time.
+- Existing cache snapshots remain usable when the refresh fails with clock
+  skew; offline mode and automatic recovery after the clock is corrected are
+  unchanged.
+- `apply --json` and the settings window report domain errors without an
+  internal exception prefix, and the GUI translates the clock hint when the
+  interface language changes.
+
+## Tests and documentation
+
+- Added regression tests for localized clock hints, cache/offline fallback,
+  automatic recovery and the southern-hemisphere Landscape clock projection.
+- README.md and README.ru.md document Core v0.1.3, the clock hint and the
+  southern-hemisphere view.
+
 # Coinpaper Lite 0.1.0-beta.1 — changes since 0.1.0-alpha.12
 
 ## Release

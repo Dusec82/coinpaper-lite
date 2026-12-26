@@ -5,6 +5,7 @@ import sys
 from . import settings as settings_core
 from .config import (ASSETS, ConfigError, DESKTOPS, LANGUAGES, PERIODS, Paths,
                      SCENES, language, load)
+from .service import CLOCK_SKEW_HINTS
 
 TEXTS = {
     "en": {
@@ -33,6 +34,7 @@ TEXTS = {
         "apply_failed": "Settings saved, but applying the wallpaper failed: {error}",
         "apply_failed_generic": "Settings saved, but applying the wallpaper failed.",
         "apply_skipped": "Settings saved. Wallpaper refresh was skipped because another cycle is running; it will use the new settings on the next run.",
+        "clock_skew": CLOCK_SKEW_HINTS["en"],
         "systemd_warning": "Timer update warning: {error}",
         "save_error_title": "Coinpaper Lite",
         "save_error": "Cannot save settings: {error}",
@@ -66,6 +68,7 @@ TEXTS = {
         "apply_failed": "Настройки сохранены, но применить обои не удалось: {error}",
         "apply_failed_generic": "Настройки сохранены, но применить обои не удалось.",
         "apply_skipped": "Настройки сохранены. Обновление обоев пропущено: уже идёт другой цикл; новые настройки применятся при следующем запуске таймера.",
+        "clock_skew": CLOCK_SKEW_HINTS["ru"],
         "systemd_warning": "Предупреждение обновления таймера: {error}",
         "save_error_title": "Coinpaper Lite",
         "save_error": "Не удалось сохранить настройки: {error}",
@@ -218,9 +221,13 @@ class SettingsWindow:
 
     def _error_text(self, text):
         text = str(text)
+        if text.startswith("ServiceError: "):
+            text = text[len("ServiceError: "):]
         prefix = "city not found in offline index: "
         if text.startswith(prefix):
             return self.tr("city_not_found", city=text[len(prefix):])
+        if text in CLOCK_SKEW_HINTS.values():
+            return self.tr("clock_skew")
         return text
 
     def _set_status(self, *parts):

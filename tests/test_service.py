@@ -110,6 +110,118 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(record["quote"]["refresh_error"], "OSError")
             self.assertEqual(record["quote"]["source"], "cache")
 
+    def test_clock_skew_without_cache_reports_localized_hint(self):
+        quotes, _ = service._core_modules()
+        for path in self.paths.cache_dir.glob("*.json"):
+            path.unlink()
+        cases = (
+            ("en", "Check the date and time on this computer and try again."),
+            ("ru", "Проверьте дату и время на компьютере и повторите попытку."),
+        )
+        for lang, expected in cases:
+            with self.subTest(language=lang):
+                config = dict(self.config, language=lang)
+                error = quotes.ClockSkewError("Check the system date and time")
+                with environ(self.env), patch.object(
+                        quotes, "refresh", side_effect=error):
+                    with self.assertRaises(ServiceError) as raised:
+                        service.obtain_quote(
+                            config, self.paths, offline=False,
+                            env=self.env, clock=self.clock)
+                    self.assertEqual(str(raised.exception), expected)
+                    record = apply_cycle(
+                        config, self.paths, offline=False,
+                        env=self.env, clock=self.clock)
+                self.assertEqual(record["status"], "error")
+                self.assertEqual(record["error"], expected)
+                self.assertFalse(service.backup_path(self.paths).exists())
+                self.assertFalse(service.last_path(self.paths).exists())
+        auto_ru = dict(self.env, LANG="ru_RU.UTF-8", LC_ALL="", LC_MESSAGES="")
+        with environ(auto_ru), patch.object(
+                quotes, "refresh",
+                side_effect=quotes.ClockSkewError("Check the system date and time")):
+            with self.assertRaises(ServiceError) as raised:
+                service.obtain_quote(
+                    dict(self.config, language="auto"), self.paths,
+                    offline=False, env=auto_ru, clock=self.clock)
+        self.assertEqual(str(raised.exception), cases[1][1])
+
+    def test_clock_skew_keeps_cache_offline_and_recovers(self):
+        quotes, _ = service._core_modules()
+        cache_file = quotes.cache_path(self.paths.cache_dir, "BTC", "24H")
+        cache_before = cache_file.read_bytes()
+        with environ(self.env), patch.object(
+                quotes, "refresh",
+                side_effect=quotes.ClockSkewError("Check the system date and time")):
+            cached = self.apply(offline=False)
+        self.assertEqual(cached["status"], "ok", cached)
+        self.assertTrue(cached["quote"]["refresh_failed"])
+        self.assertEqual(cached["quote"]["refresh_error"], "ClockSkewError")
+        self.assertEqual(cached["quote"]["source"], "cache")
+        self.assertEqual(cache_file.read_bytes(), cache_before)
+        with environ(self.env), patch.object(
+                quotes, "refresh",
+                side_effect=AssertionError("offline mode called refresh")):
+            offline = self.apply(offline=True)
+        self.assertEqual(offline["status"], "ok", offline)
+        self.assertFalse(offline["quote"]["refresh_failed"])
+        self.assertEqual(offline["quote"]["source"], "cache")
+        with environ(self.env), patch.object(
+                quotes, "refresh", return_value=self.snapshot) as refresh:
+            recovered = self.apply(offline=False)
+        self.assertEqual(recovered["status"], "ok", recovered)
+        self.assertEqual(recovered["quote"]["source"], "live")
+        self.assertFalse(recovered["quote"]["refresh_failed"])
+        refresh.assert_called_once_with(self.paths.cache_dir, "BTC", "24H")
+
+    def test_core_clock_skew_exception_integration(self):
+        quotes, _ = service._core_modules()
+        base = tempdir(self)
+        env = base_env(base)
+        paths = paths_for(env)
+        config = make_config(language="en")
+        now = 1720785610
+        snapshot = make_snapshot(trend=8, end=1720785600)
+        cache_file = quotes.cache_path(paths.cache_dir, "BTC", "24H")
+
+        class Response:
+            headers = {
+                "Date": quotes.formatdate(now - 3600, usegmt=True),
+                "Age": "0",
+            }
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, limit):
+                return b"{}"
+
+        with environ(env), \
+                patch.object(quotes.time, "time", return_value=now), \
+                patch.object(quotes.urllib.request, "urlopen",
+                             side_effect=lambda *a, **k: Response()):
+            paths.cache_dir.mkdir(parents=True, exist_ok=True)
+            with self.assertRaises(ServiceError) as raised:
+                service.obtain_quote(
+                    config, paths, offline=False, env=env,
+                    clock=lambda: now)
+            self.assertEqual(
+                str(raised.exception), service.CLOCK_SKEW_HINTS["en"])
+            self.assertFalse(cache_file.exists())
+            write_cache(paths, snapshot)
+            cache_before = cache_file.read_bytes()
+            snapshot, info = service.obtain_quote(
+                config, paths, offline=False, env=env,
+                clock=lambda: now)
+        self.assertEqual(snapshot["end"], 1720785600)
+        self.assertEqual(info["source"], "cache")
+        self.assertTrue(info["refresh_failed"])
+        self.assertEqual(info["refresh_error"], "ClockSkewError")
+        self.assertEqual(cache_file.read_bytes(), cache_before)
+
     def test_extended_backup_is_persisted(self):
         class ExtendingAdapter:
             name = "xfce"

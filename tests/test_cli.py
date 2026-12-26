@@ -1,14 +1,19 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import (base_env, make_snapshot, paths_for, run_cli, tempdir,
-                     write_cache)
+from support import (base_env, environ, make_snapshot, paths_for, run_cli,
+                     tempdir, write_cache)
 
+from coinpaper_lite import cli as cli_module
+from coinpaper_lite import service
 from coinpaper_lite.adapters import _parse_gvariant
 
 
@@ -89,6 +94,42 @@ class CliTest(unittest.TestCase):
         self.assertEqual(rendered.returncode, 1)
         self.assertIn("no usable quote snapshot", rendered.stderr)
         self.assertFalse((self.base / "missing.png").exists())
+
+    def test_clock_skew_hint_localized_in_cli(self):
+        quotes, _ = service._core_modules()
+        with environ(self.env), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(
+                cli_module.main(["init", "--language", "ru"]), 0)
+            with patch.object(
+                    quotes, "refresh",
+                    side_effect=quotes.ClockSkewError(
+                        "Check the system date and time")):
+                self.assertEqual(
+                    cli_module.main(["apply", "--json"]), 1)
+            text = out.getvalue()
+            record = json.loads(text[text.index("{"):])
+            self.assertEqual(record["status"], "error")
+            self.assertEqual(
+                record["error"], service.CLOCK_SKEW_HINTS["ru"])
+            self.assertEqual(err.getvalue(), "")
+            out.truncate(0)
+            out.seek(0)
+            self.assertEqual(
+                cli_module.main(["init", "--force", "--language", "en"]), 0)
+            with patch.object(
+                    quotes, "refresh",
+                    side_effect=quotes.ClockSkewError(
+                        "Check the system date and time")):
+                self.assertEqual(
+                    cli_module.main([
+                        "render", "--output", str(self.base / "missing.png")]),
+                    1)
+            self.assertIn(
+                "coinpaper-lite: error: " + service.CLOCK_SKEW_HINTS["en"],
+                err.getvalue())
+            self.assertFalse((self.base / "missing.png").exists())
 
     def test_init_updates_existing_fields(self):
         self.assertEqual(self.cli("init", "--interval", "8", "--scene", "Zen").returncode, 0)
