@@ -1,6 +1,6 @@
 {
-  "tag": "v0.1.2",
-  "commit": "af48175f0d02fae0867d53dc2e4ab3c4b021fa3d",
+  "tag": "v0.1.3",
+  "commit": "342db601c44a591bc9317e9e8f745d26db7d3727",
   "files": {
     "Aurora.qml": "153a48a947424218823a766dc7c6e162183665c95504b834a9780939ee59f679",
     "Chart.qml": "53b45a559e575c142c258be969d59a99ffeca55fa7e343951373ea8aeec65828",
@@ -14,7 +14,7 @@
     "ORIGIN.md": "1095c596e599c859a9240b38945460777cdfd99bc80349c8a0ce65f3fd6dbddf",
     "SceneSelection.qml": "789974a05d50987586cc81cfda0e876873ae0d668b03a07d262353224c838881",
     "Seasons.js": "0a95bc8c4c769dfe8386cc37edd3dc9944b6fc2df445235fec618583304ca3b0",
-    "Sky.js": "b4313f7a24016649a0c3a6169328a5dd64f41d51a1eaf10e6844bfbcfbe684a3",
+    "Sky.js": "b8b35785c637d1e73c40bce710ed3f7a473d6e63edf10f827594b608ed84cedc",
     "Stage.qml": "fba1e810e8b966a64be0b95fa5c826483c9a06b275fe608725f28d05687f706b",
     "assets.json": "05a4f41f1b04ab7fdc6e7b1e6be83e5f601efa51d8a2fa43e63faf44c2465b47",
     "aurora.frag": "999ef048c79c91cb8b017ee61d16426052fd1bbe69e507265ae44a8cf1852fdb",
@@ -27,7 +27,7 @@
     "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
     "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
     "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
-    "scripts/quotes.py": "dc29b77c072a2e4383184de0e2b02c3571346202c51f054375761eb7d318ae25",
+    "scripts/quotes.py": "e30f611d392bdcd93dd13ed5c67dd89851ab94e17f856380c7bfaba84c882402",
     "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
   }
 }

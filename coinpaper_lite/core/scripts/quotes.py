@@ -1,4 +1,5 @@
 """Fetch one complete USD history from the first available exchange. No credentials or user data."""
+from email.utils import formatdate, parsedate_to_datetime
 import fcntl
 from http.client import HTTPException
 import json
@@ -96,9 +97,36 @@ def publish(target, data):
         return data
 
 
-def request_json(url, timeout=5):
-    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.2"})
+CLOCK_EXIT = 3
+
+
+class ClockSkewError(ValueError):
+    """Independent exchange clocks suggest checking the system time."""
+
+
+def clock_offset(headers):
+    # Date may describe the original response served by a shared cache.
+    try:
+        raw = headers.get("Date", "")
+        date = parsedate_to_datetime(raw)
+        age = headers.get("Age", "0")
+        if date.tzinfo is None or not re.fullmatch(r"[0-9]{1,10}", age):
+            return None
+        stamp = date.timestamp()
+        if formatdate(stamp, usegmt=True) != raw:
+            return None
+        return stamp + int(age) - time.time()
+    except (ValueError, TypeError, OverflowError, OSError, IndexError):
+        return None
+
+
+def request_json(url, timeout=5, offsets=None):
+    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.3"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
+        if offsets is not None:
+            offset = clock_offset(getattr(response, "headers", {}))
+            if offset is not None:
+                offsets.append(offset)
         payload = response.read(262145)
     if len(payload) > 262144:
         raise ValueError("oversized response")
@@ -111,7 +139,7 @@ def decimal(value):
     return float(value)
 
 
-def candles(exchange, symbol, now, period="24H", cached=None):
+def candles(exchange, symbol, now, period="24H", cached=None, offsets=None):
     step, count = window(period, exchange)
     if exchange == "Coinbase":
         # Explicit bounds avoid cached responses missing the current candle.
@@ -122,7 +150,7 @@ def candles(exchange, symbol, now, period="24H", cached=None):
             previous = cached["bars"]
             resume = previous[-1][0]
             if start < resume <= now:
-                recent = request_json(url + f"&start={resume}&end={now}")
+                recent = request_json(url + f"&start={resume}&end={now}", offsets=offsets)
                 if not isinstance(recent, list) or not recent:
                     raise ValueError("missing recent candles")
                 if len(recent) >= count:
@@ -135,10 +163,11 @@ def candles(exchange, symbol, now, period="24H", cached=None):
                 # A long break can otherwise push the merged list past 500 rows.
                 keep = count - len(fresh)
                 return previous[-keep-1:-1] + fresh
-        return request_json(url + f"&start={start}&end={now}")
+        return request_json(url + f"&start={start}&end={now}", offsets=offsets)
     if exchange == "Kraken":
         pair, key = KRAKEN_PAIRS[symbol]
-        data = request_json(f"https://api.kraken.com/0/public/OHLC?pair={pair}&interval={step // 60}")
+        url = f"https://api.kraken.com/0/public/OHLC?pair={pair}&interval={step // 60}"
+        data = request_json(url, offsets=offsets)
         if data["error"]:
             raise ValueError("Kraken returned an error")
         rows = data["result"][key]
@@ -148,7 +177,8 @@ def candles(exchange, symbol, now, period="24H", cached=None):
                 for stamp, opening, high, low, close, _, volume, _ in rows[-count:]]
     if exchange == "Bitstamp":
         pair = symbol.lower() + "usd"
-        data = request_json(f"https://www.bitstamp.net/api/v2/ohlc/{pair}/?step={step}&limit={count}", timeout=8)["data"]
+        url = f"https://www.bitstamp.net/api/v2/ohlc/{pair}/?step={step}&limit={count}"
+        data = request_json(url, timeout=8, offsets=offsets)["data"]
         if data["pair"] != symbol + "/USD":
             raise ValueError("unexpected Bitstamp pair")
         return [[int(row["timestamp"]), *(decimal(row[k]) for k in ("low","high","open","close","volume"))]
@@ -190,17 +220,22 @@ def refresh(directory, symbol="BTC", period="24H"):
 def _fetch(target, symbol, period):
     # Never splice candles from different venues. Keep the last good cache
     # untouched until one venue supplies the entire validated window.
+    offsets = []
     for exchange in EXCHANGES:
         now = int(time.time())
         try:
             cached = read_cache(target, symbol, period, now) if exchange == "Coinbase" else None
-            rows = candles(exchange, symbol, now, period, cached)
+            rows = candles(exchange, symbol, now, period, cached, offsets)
             data = snapshot(rows, now, period, exchange)
         except (OSError, HTTPException, ValueError, IndexError, KeyError, TypeError, OverflowError, RecursionError):
             continue
         data.update(symbol=symbol, exchange=exchange, period=period)
         break
     else:
+        # At most one sample per venue. A valid snapshot always wins.
+        if (len(offsets) >= 2 and max(offsets) - min(offsets) <= 60
+                and all(abs(delta) >= 300 for delta in offsets)):
+            raise ClockSkewError("Check the system date and time")
         raise ValueError("all exchanges unavailable")
     return publish(target, data)
 
@@ -218,5 +253,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         main(args.cache_dir, args.symbol, args.period)
+    except ClockSkewError as error:
+        print(f"Coinpaper: {error}", file=sys.stderr)
+        sys.exit(CLOCK_EXIT)
     except (OSError, ValueError, KeyError, OverflowError) as error:
         sys.exit("Coinpaper feed unavailable: " + type(error).__name__)

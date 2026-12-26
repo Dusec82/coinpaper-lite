@@ -9,26 +9,28 @@ function smooth(a,b,n) {
 }
 const rad=Math.PI/180
 
-// Compress the celestial hemisphere onto the landscape. East is on the left.
-function project(body,aspect) {
+// Compress the celestial hemisphere onto the landscape. The view faces the noon
+// Sun, so east is on the left, or on the right south of the equator.
+// The Moon tilt is measured from the zenith and fits both views.
+function project(body,aspect,south) {
     const altitude=body.altitude*rad
     const inset=.18+.27*(1-smooth(.9,1.7,aspect))
     const east=Math.sin(body.azimuth*rad)*Math.cos(altitude)
     return {
-        x:inset+(.87-inset)*(.5-.5*east),
+        x:inset+(.87-inset)*(.5+(south ? .5 : -.5)*east),
         y:.455-.35*Math.sin(altitude),
         visible:smooth(-.26,.45,body.altitude)
     }
 }
 function astronomical(now,aspect,city) {
-    const date=new Date(now)
+    const date=new Date(now), south=city.lat<0
     const sun=SunCalc.getPosition(date,city.lat,city.lon)
     const body=SunCalc.getMoonPosition(date,city.lat,city.lon)
     const phase=SunCalc.getMoonIllumination(date)
-    const moon=project(body,aspect)
+    const moon=project(body,aspect,south)
     moon.fraction=phase.fraction
     moon.tilt=-(phase.angle-body.parallacticAngle)*rad-Math.PI/2
-    const clock=project(sun,aspect)
+    const clock=project(sun,aspect,south)
     clock.light=smooth(-12,1,sun.altitude)
     clock.day=smooth(0,18,sun.altitude)
     clock.moon=moon
