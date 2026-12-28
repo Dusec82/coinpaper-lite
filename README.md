@@ -1,6 +1,6 @@
-# Coinpaper Lite · 0.1.0-beta.2
+# Coinpaper Lite · 0.1.0-beta.3
 
-[Русский](README.ru.md) · [Changes since beta.1](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since beta.2](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -12,18 +12,18 @@ Before installing, check the [requirements](#requirements) below.
 Local data flows and the security model are described in
 [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
-## Quick start (published beta.2)
+## Quick start (beta.3)
 
-The quick start below applies to the published `0.1.0-beta.2` archive. The
-optional diagnostics, localization and structured error-reporting additions
-described below belong to current `develop` and are not in that archive; see
-[Published beta.2 and current develop](#published-beta2-and-current-develop).
+The quick start below applies to the `0.1.0-beta.3` archive. The previously
+published `0.1.0-beta.2` archive remains available with Core v0.1.3 and does
+not include the beta.3 changes described below; see
+[Beta.3 changes and beta.2 history](#beta3-changes-and-beta2-history).
 
-Download `coinpaper-lite-0.1.0-beta.2.zip` and `SHA256SUMS` from the
-[v0.1.0-beta.2 release](https://github.com/Dusec82/coinpaper-lite/releases/tag/v0.1.0-beta.2)
+Download `coinpaper-lite-0.1.0-beta.3.zip` and `SHA256SUMS` from the
+[v0.1.0-beta.3 release](https://github.com/Dusec82/coinpaper-lite/releases/tag/v0.1.0-beta.3)
 (direct links:
-[coinpaper-lite-0.1.0-beta.2.zip](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.2/coinpaper-lite-0.1.0-beta.2.zip),
-[SHA256SUMS](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.2/SHA256SUMS)).
+[coinpaper-lite-0.1.0-beta.3.zip](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.3/coinpaper-lite-0.1.0-beta.3.zip),
+[SHA256SUMS](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.3/SHA256SUMS)).
 Put both files in one directory, for example `~/Downloads`, and verify the
 archive **before extracting it**:
 
@@ -32,12 +32,12 @@ cd ~/Downloads
 sha256sum -c SHA256SUMS
 ```
 
-The check must print `coinpaper-lite-0.1.0-beta.2.zip: OK`. Then extract the
+The check must print `coinpaper-lite-0.1.0-beta.3.zip: OK`. Then extract the
 archive and run the installer as your desktop user:
 
 ```sh
 install_dir="$(mktemp -d "$HOME/coinpaper-lite.XXXXXX")" &&
-unzip -q coinpaper-lite-0.1.0-beta.2.zip -d "$install_dir" &&
+unzip -q coinpaper-lite-0.1.0-beta.3.zip -d "$install_dir" &&
 cd "$install_dir" &&
 ./install.sh
 ```
@@ -57,31 +57,31 @@ Open **Coinpaper Lite Settings** from the application menu or run
 `~/.local/bin/coinpaper-lite settings` (use the full path if `~/.local/bin` is
 not in `PATH`).
 
-## Published beta.2 and current develop
+## Beta.3 changes and beta.2 history
 
-Two states are documented separately:
+Beta.3 (`0.1.0-beta.3`) bundles Coinpaper Core v0.1.4
+(`7f70f7ca2f2eff127184b3fa1e3044efad4b2bd8`) and includes the L1/L2 changes
+below. The previously published `0.1.0-beta.2` archive remains unchanged with
+Core v0.1.3 and does not include these changes.
 
-- **Published beta.2 archive** (download links in Quick start): use the beta.2
-  instructions and shared behavior marked below. It has `init`, `apply`,
-  `render`, `restore`, `status`, `stats`, `units`, `settings`, `uninstall`, the
-  beta.2 installer options and the existing English CLI/installer output. It
-  does **not** include `./install.sh --check`, `coinpaper-lite doctor`, L2
-  English/Russian localization, structured error reports, the path-bearing
-  uninstall summary or the other L2 changes listed here.
-- **Current develop**: the L2 changes below are on `develop`, are not in the
-  published beta.2 archive, and are intended for the next beta archive.
+Beta.3 includes:
 
-Current `develop` includes:
-
+- bundled Coinpaper Core v0.1.4 with the unchanged 27-file manifest: Aurora
+  edge fade and latest-price halo, Blueprint high/low label spacing, Terminal
+  price scale and current-price highlight, Landscape Sun/Moon lighting with
+  varied stars, earthshine and a time-of-day beacon, and immediate
+  target-color snap when a chart is paused; quote requests use
+  `User-Agent: Coinpaper-Core/0.1.4`;
 - read-only environment diagnostics: `./install.sh --check` before installation
   and `coinpaper-lite doctor` for an installed or partially installed
   application, with human-readable EN/RU reports, language-independent
   `--json`, stable check IDs and exit status 1 only when a check fails;
-- complete English/Russian localization: CLI help and argument errors, human
-  diagnostics, installation/update progress and summaries, first-apply and
-  timer handling, `--units-only`, structured installation/rollback errors, and
-  uninstall/restore messages; a valid configured `language` takes priority
-  over the locale;
+- English/Russian localization for diagnostics, CLI help and argument errors,
+  installation/update progress and summaries, first-apply and timer handling,
+  `--units-only`, structured installation/rollback errors, and uninstall/restore
+  messages; a valid configured `language` takes priority over the locale.
+  Routine success output of `init`, `apply`, `render`, `status` and `stats`
+  remains English, and JSON output is language-neutral;
 - a unified installation/update summary with installation type, `Application`,
   `Configuration`, `Systemd units`, `Desktop launcher`, optional `PATH` hint,
   `Wallpaper`, `Timer`, `Result`, and copyable `Next`/`Then` commands, using
@@ -110,14 +110,11 @@ Current `develop` includes:
   [PRIVACY.ru.md](PRIVACY.ru.md), [SECURITY.md](SECURITY.md) and
   [SECURITY.ru.md](SECURITY.ru.md).
 
-Sections and notes marked "current develop" describe these changes; unmarked
-installation, update and removal instructions apply to both the published
-beta.2 archive and current develop.
-
 ## Install, update and remove commands
 
 | Task | Command |
 |---|---|
+| Check environment before installing | Extract the archive and run `./install.sh --check` (add `--json` for JSON output) |
 | Install | Verify `SHA256SUMS`, extract the archive, run `./install.sh` |
 | Update | Verify `SHA256SUMS` of the new archive, extract it, run `./install.sh` again |
 | Restore previous wallpaper only | `~/.local/bin/coinpaper-lite restore` (or `restore --json`) |
@@ -134,7 +131,7 @@ combine them only when you want to remove both saved data and the managed
 virtualenv.
 
 The optional pre-install check `./install.sh --check` and the `doctor` command
-are current-develop additions, not published beta.2 commands; see
+are included in beta.3; see
 [Installation and update details](#installation-and-update-details) and
 [Environment diagnostics](#environment-diagnostics).
 
@@ -181,11 +178,12 @@ uninstall proceed without stopping the timer.
 
 ## Requirements
 
-- On `x86_64`, Coinpaper Lite requires **x86-64-v2** or higher.
-  CPUs limited to x86-64-v1 are unsupported.
-- Linux, Python 3 with SQLite and TLS, PySide6 with Qt Quick, Shapes and
-  Effects, a working offscreen OpenGL context, and system time zone data.
-  Tested with Python 3.14.10 and Qt/PySide6 6.12.1. Adwaita Sans and
+- On `x86_64`, Coinpaper Lite requires **x86-64-v2** or higher: SSE3, SSSE3,
+  SSE4.1, SSE4.2, POPCNT, CMPXCHG16B and LAHF/SAHF. CPUs limited to x86-64-v1
+  are unsupported.
+- Linux, Python 3.10 or newer with SQLite and TLS, PySide6 with Qt Quick,
+  Shapes and Effects, a working offscreen OpenGL context, and system time zone
+  data. Tested with Python 3.14.10 and Qt/PySide6 6.12.1. Adwaita Sans and
   JetBrainsMono Nerd Font match the reference typography.
 - GNOME, Cinnamon or MATE: `gsettings` and the desktop's background schema.
 - XFCE: `xfconf-query` and `xrandr`; existing `/backdrop/.../last-image`
@@ -198,12 +196,11 @@ uninstall proceed without stopping the timer.
   `python3-venv` (or the distribution's equivalent); with the default options,
   if the current Python already provides PySide6 6.12.1, no virtualenv is
   created.
-- No separate core installation is needed; the pinned Core v0.1.3 is bundled.
+- No separate core installation is needed; the pinned Core v0.1.4 is bundled.
 
 ## Environment diagnostics
 
-**Current develop only (not in the published beta.2 archive).** Current
-develop provides two read-only diagnostic commands:
+Beta.3 provides two read-only diagnostic commands:
 
 - `./install.sh --check` (equivalent to `python3 install.py --check`) is the
   optional pre-install check. It checks
@@ -316,9 +313,8 @@ structured values. For example:
 
 ## Installation and update details
 
-**Current develop only (not in the published beta.2 archive): optional
-pre-install diagnostics before installation.** From an extracted
-current-develop build, before running the installer you can run:
+**Optional pre-install diagnostics before installation.** From the extracted
+beta.3 archive, before running the installer you can run:
 
 ```sh
 ./install.sh --check
@@ -327,14 +323,13 @@ current-develop build, before running the installer you can run:
 This check is read-only and does not install files or change configuration,
 units or wallpaper. Add `--json` for machine-readable output and
 `--python PATH`, `--setup-venv` or `--venv-dir PATH` to inspect a planned
-Python/virtualenv without creating it. In the published beta.2 archive this
-flag is unavailable; continue directly to `./install.sh`. See
+Python/virtualenv without creating it. The previously published beta.2
+archive does not include this flag; see
 [Environment diagnostics](#environment-diagnostics) for statuses, exit codes
 and JSON interpretation.
 
-**Installation and update command for the published beta.2 archive and current
-develop:** extract the archive (the download links above point to
-`coinpaper-lite-0.1.0-beta.2.zip`) and run as your desktop user:
+**Installation and update command:** extract the archive (the download links
+above point to `coinpaper-lite-0.1.0-beta.3.zip`) and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -366,20 +361,19 @@ to `PATH`; the installer prints a reminder when the directory is missing from
 The lower-level `python3 install.py` supports the same steps through options:
 `--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
 `--python PATH`, `--force` and `--units-only`, plus removal options
-`--uninstall`, `--keep-venv`, `--remove-venv` and `--purge`. `--no-systemctl`
-applies to uninstall in the published beta.2 archive; current develop also
-honors it during installation. Current develop adds `--check` for read-only
-diagnostics and accepts `--json` only together with `--check`; neither flag is
-available in the beta.2 archive. It writes `coinpaper-lite.service` and
-`coinpaper-lite.timer` to `$XDG_CONFIG_HOME/systemd/user`.
+`--uninstall`, `--keep-venv`, `--remove-venv` and `--purge`.
+`--no-systemctl` is honored during installation and uninstall. `--check`
+enables read-only diagnostics and `--json` is accepted only together with
+`--check`. It writes `coinpaper-lite.service` and `coinpaper-lite.timer` to
+`$XDG_CONFIG_HOME/systemd/user`.
 
 `./install.sh` is recommended for normal updates as well as installation; it
 preserves configuration, the saved wallpaper backup, quote cache and the
 managed virtualenv.
 
-**Current develop only (not in the published beta.2 archive):** installer and
-update messages are localized in English/Russian using the configured language
-when valid, otherwise the locale. The final summary reports installation type
+**Installer and update summary:** installer and update messages are localized
+in English/Russian using the configured language when valid, otherwise the
+locale. The final summary reports installation type
 (new or update with preserved configuration), application state and path,
 configuration state and path, systemd units, desktop launcher, an optional
 `PATH` hint, wallpaper and timer states, result, and copyable `Next`/`Then`
@@ -414,8 +408,8 @@ desktop user.
 
 **Version note:** the localized installer/uninstaller messages, structured
 errors, detailed uninstall summary, stricter wallpaper-backup validation and
-the managed-virtualenv checks described below belong to current `develop` and
-were added after the published beta.2 release. See
+the managed-virtualenv checks described below are included in beta.3; the
+previously published beta.2 archive does not include them. See
 [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for data flows, local
 storage, trust boundaries and limitations.
 
@@ -433,7 +427,7 @@ printed. `--keep-venv` is accepted for compatibility and also preserves it.
 `--purge` removes configuration, state and quote cache paths but does not
 remove the virtualenv; it skips absent paths and symlinked paths (including
 dangling links), and skips a directory containing an existing virtualenv path
-recorded in metadata. Current develop prints the removed, restored and kept
+recorded in metadata. The uninstaller prints the removed, restored and kept
 paths in a localized uninstall summary, localizes `--purge` and `--remove-venv`
 messages and refusal reasons, and keeps the confirmation default as `No`
 (`[y/N]`). Errors from stopping the timer, taking the operation lock or
@@ -457,8 +451,8 @@ printed. Combining `--keep-venv` and `--remove-venv` is an error.
 
 The scripts never call `sudo` and do not modify system packages, root files or
 system units. They write only below the user's home/XDG directories, the user
-systemd directory and the desktop's wallpaper settings. Current develop
-reports installation/update/rollback and uninstall/restore errors in localized
+systemd directory and the desktop's wallpaper settings. Installer/update
+rollback and uninstall/restore errors are reported in localized
 cause/consequences/details/recommended-action sections, including successful
 versus incomplete rollback, every affected path, preserved backup or
 previous-package paths and partial virtualenvs; a failed update keeps the
@@ -485,7 +479,8 @@ backup. The installer refuses to overwrite an unrelated
 virtualenv only when `--remove-venv` is confirmed and the post-confirmation
 recheck passes. The timer runs as a
 short user process every interval (about 0.2–1% of one core on average and
-around 170–180 MiB peak RSS during a cycle, Aurora heavier); it does not stay
+around 170–180 MiB peak RSS during a cycle, Aurora heavier; measured with the
+earlier Core v0.1.3 bundle and not re-measured for beta.3); it does not stay
 resident between runs. One image is applied to all monitors.
 
 ## Commands
@@ -499,13 +494,9 @@ resident between runs. One image is applied to all monitors.
 | `status [--json]` | Show configuration, detected desktop, backup, last frame and cache files. |
 | `stats [--json]` | Summarize cycle timings, CPU, peak RSS and estimated average CPU. |
 | `units [--launcher PATH] [--json]` | Write the systemd user service and timer from the configuration. |
+| `doctor [--json] [--python PATH \| --setup-venv \| --venv-dir PATH]` | Run read-only environment and installation diagnostics; see [Environment diagnostics](#environment-diagnostics). |
 | `settings` | Open the PySide6 settings window; changes apply manually on save. |
 | `uninstall [--keep-venv \| --remove-venv] [--purge] [--no-systemctl]` | Restore the wallpaper and remove the installed application; keep the virtualenv by default (`--remove-venv` asks for confirmation with default `No`, `--purge` does not remove the virtualenv). |
-
-**Current develop only (not in the published beta.2 archive):**
-`doctor [--json] [--python PATH | --setup-venv | --venv-dir PATH]` runs
-read-only environment and installation diagnostics; see
-[Environment diagnostics](#environment-diagnostics).
 
 Cycle options can be changed in the settings window, through `init` or by
 editing `config.json`. There is no automatic rotation between scenes or
@@ -584,8 +575,8 @@ the graphical session variables, set `desktop` explicitly.
 
 **Version note:** the localized uninstall/restore output, path-bearing
 summary, stricter backup validation, structured errors, post-confirmation
-revalidation and strict marker checks described below are part of current
-`develop`, not the published beta.2 archive.
+revalidation and strict marker checks described below are included in beta.3;
+the previously published beta.2 archive does not include them.
 
 ```sh
 ~/.local/bin/coinpaper-lite restore
@@ -601,8 +592,8 @@ the application or the backup. Only an explicit `--no-systemctl` skips these
 systemd calls and lets uninstall continue without stopping the timer. If no
 owned timer exists, the systemd stop step is skipped. After the timer step,
 the previous wallpaper is restored when a backup exists, then owned unit
-files, the installed application and link are removed. In current develop the
-uninstall output and final summary are localized and list the removed items,
+files, the installed application and link are removed. The uninstall output
+and final summary are localized and list the removed items,
 the restored wallpaper backup path and the kept paths (application data,
 configuration, state/measurements, cache, virtualenv and foreign paths where
 applicable). The `restore` command is localized as well, keeps the backup when
@@ -644,10 +635,14 @@ user data. `restore --json` keeps its machine-readable JSON output.
 
 ## Release and verification
 
-This is the second public beta release (0.1.0-beta.2), with bundled Coinpaper
-Core v0.1.3. Compared with beta.1, it adds the southern-hemisphere Landscape
-orientation and a localized system-clock hint; the settings window, installer
-and desktop adapters are unchanged. Beta.1 and beta.2 were verified in
+This is the third public beta release (0.1.0-beta.3), with bundled Coinpaper
+Core v0.1.4 (`7f70f7ca2f2eff127184b3fa1e3044efad4b2bd8`). Compared with beta.2,
+it adds the Core 0.1.4 scene updates, read-only diagnostics,
+English/Russian localization, unified installer/update summaries and structured
+rollback errors, localized uninstall/restore output with stricter backup
+validation, and the bilingual privacy and security documents included in the
+archive. Beta.3 has been verified in isolation; live desktop hardware checks
+for beta.3 have not been performed yet. Beta.1 and beta.2 were verified in
 isolation. Desktop adapters have also been tested with real gsettings via the
 keyfile backend and with simulated XFCE and LXQt commands. Hardware checks were
 made on alpha.12 only in Linux Mint XFCE and MATE; earlier Lite versions were
@@ -656,21 +651,13 @@ Lubuntu LXQt. On MATE the user also confirmed that the exchange label is visible
 above the bottom panel. Remaining limitations are listed in [limits and
 testing](#limits-and-testing).
 
-The current `develop` branch adds the L2 diagnostics, English/Russian
-localization, structured installer/rollback errors, and uninstall/restore
-hardening described in this README. They are not part of the published
-beta.2 archive and are covered by isolated tests; they are intended for the
-next beta archive. The bilingual privacy and security documents
-([PRIVACY.md](PRIVACY.md), [PRIVACY.ru.md](PRIVACY.ru.md),
-[SECURITY.md](SECURITY.md), [SECURITY.ru.md](SECURITY.ru.md)) are also part of
-current `develop`.
-
 ## Limits and testing
 
 Hardware and live verification results are summarized below. Only alpha.12 has
 new live coverage in this cycle: Linux Mint XFCE (including the alpha.12 short
 check) and Linux Mint MATE. Earlier Lite versions cover Cinnamon, GNOME and
-LXQt. Beta.1 and beta.2 were verified in isolation, not in new hardware runs.
+LXQt. Beta.1, beta.2 and beta.3 were verified in isolation, not in new hardware
+runs; live hardware checks for beta.3 have not been performed yet.
 "Short check" refers to the automated alpha.12 hardware kit; it does not replace
 the manual scenarios listed in the last column.
 
@@ -687,7 +674,9 @@ the manual scenarios listed in the last column.
 - A failed quote refresh keeps the last valid frame workflow and marks it
   stale after 15 minutes. A failed render keeps the previous wallpaper file.
 - The application was measured on the development laptop with cached synthetic
-  quotes in fresh processes. A 1280×720 Landscape cycle averaged 0.99 s wall
+  quotes in fresh processes using the earlier Core v0.1.3 bundle; these figures
+  have not been re-measured for beta.3 with Core v0.1.4. A 1280×720 Landscape
+  cycle averaged 0.99 s wall
   clock, 0.76 s CPU including interpreter startup and 166 MiB peak RSS; at a
   5-minute interval that is about 0.25% of one logical core. At 1920×1080
   Landscape averaged 1.36 s and 174 MiB (0.42% average CPU). Aurora is the
@@ -700,21 +689,28 @@ the manual scenarios listed in the last column.
   frames, locking, backup/restore, CLI, install and core delivery, extended
   script helpers, clock-skew hints with cache and offline recovery,
   southern-hemisphere Landscape orientation, plus the settings window offscreen
-  and the settings/apply path. Current develop adds isolated coverage for the
+  and the settings/apply path. Beta.3 adds isolated coverage for the
   read-only `--check`/`doctor` diagnostics and language-independent JSON,
   English/Russian CLI help and reports, installer/update summaries and
   structured rollback diagnostics, and localized uninstall/restore behavior
-  including backup validation and `--remove-venv` refusals. Live sessions and short checks are summarized in
+  including backup validation and `--remove-venv` refusals; Core delivery
+  checks cover Core v0.1.4. Live sessions and short checks are summarized in
   the table above; scaling, sleep, reboot and physical-monitor scenarios were
   tested only on XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt,
-  and beta.1 and beta.2 were not run live on any desktop; they were verified in
-  isolation.
-- Quote requests are public HTTPS `GET` requests to Coinbase, Kraken or
-  Bitstamp with the selected instrument/pair and period-dependent
-  interval/step/limit parameters; Coinbase also receives Unix `start`/`end`
-  bounds. Requests include a static `User-Agent: Coinpaper-Core/0.1.3` and
-  normal HTTP/TLS metadata such as the source IP address. No credentials,
-  account data, city or coordinates are sent; city lookup is local.
+  and beta.1, beta.2 and beta.3 were not run live on any desktop; they were
+  verified in isolation.
+- Quote requests are public HTTPS `GET` requests with an empty body to
+  Coinbase, Kraken or Bitstamp. Coinbase receives the selected symbol
+  (`BTC`, `ETH` or `SOL`), granularity in seconds and Unix `start`/`end`
+  bounds; Kraken receives the pair (`XBTUSD`/`ETHUSD`/`SOLUSD`) and candle
+  interval in minutes; Bitstamp receives the pair
+  (`btcusd`/`ethusd`/`solusd`), step in seconds and candle count. All requests
+  include the static `User-Agent: Coinpaper-Core/0.1.4` header and normal
+  HTTP/TLS metadata such as the source IP address and standard protocol
+  headers. No API keys, cookies, account names, device identifiers, city
+  names, coordinates, configuration files or usage statistics are sent; city
+  lookup is local. `urlopen` uses the system trust store and honors the usual
+  proxy environment variables when set.
 
 ## Development
 
@@ -737,7 +733,8 @@ the sandbox for the Core delivery tests.
 
 Portable hardware-check kits are built with `python3 -B build-alpha12-kits.py`
 after the final alpha.12 archive exists. They remain historical check materials
-for the preserved alpha.12 archives and are not rebuilt for beta.1 or beta.2.
+for the preserved alpha.12 archives and are not rebuilt for beta.1, beta.2 or
+beta.3.
 
 The XFCE kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for the
 short Linux Mint XFCE check and contains:

@@ -1,7 +1,7 @@
 # Coinpaper Lite — Security
 
 This document describes the security properties and limitations of Coinpaper
-Lite `0.1.0-beta.2` and its bundled Coinpaper Core v0.1.3. It covers the
+Lite `0.1.0-beta.3` and its bundled Coinpaper Core v0.1.4. It covers the
 installed application and its installer, updater and uninstaller. The
 development scripts and GitHub Actions workflows in the source repository are
 outside this scope. See [PRIVACY.md](PRIVACY.md) for the data flow and local
@@ -194,7 +194,7 @@ policy.
 
 ## Secure installation, update and removal
 
-1. **Distribution integrity.** Obtain `coinpaper-lite-0.1.0-beta.2.zip` and
+1. **Distribution integrity.** Obtain `coinpaper-lite-0.1.0-beta.3.zip` and
    `SHA256SUMS` from the trusted release source and verify the archive
    (`sha256sum -c SHA256SUMS`) before extracting and running `./install.sh`.
    The installer itself does not verify an archive signature or checksum, and
