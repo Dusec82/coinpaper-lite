@@ -79,8 +79,12 @@
   beta.2 archive boundary.
 - Added isolated regression tests for diagnostics, localization, installer and
   update summaries, structured errors and rollback, uninstall/restore, backup
-  validation and archive packaging. Beta.3 is verified in isolation; live
-  hardware checks for beta.3 are not claimed in these notes.
+  validation and archive packaging.
+- The beta.3 candidate passed 356 isolated tests and all 15 checks for
+  the update from beta.2 on Linux Mint MATE. On XFCE, the tester confirmed
+  wallpaper restoration after uninstall. The automated check stopped at
+  the removed timer unit before verifying the restored settings and retained
+  files.
 
 # Coinpaper Lite 0.1.0-beta.2 — changes since 0.1.0-beta.1
 

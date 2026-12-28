@@ -69,10 +69,21 @@ remains unchanged and bundles Core v0.1.3.
 
 ## Verification
 
-Hardware and live checks were performed on alpha.12 (Linux Mint XFCE and MATE)
-and on earlier Lite versions (Cinnamon, GNOME and LXQt). Beta.1 and beta.2 were
-verified only in isolation, not in live desktop hardware runs; beta.2 bundles
-Core v0.1.3:
+The beta.3 candidate passed 356 isolated tests. The final ZIP differs from
+the hardware-tested candidate only in the English and Russian README and
+CHANGELOG files.
+
+- **Linux Mint MATE, one monitor.** All 15 checks passed. Updating from beta.2
+  preserved settings, the wallpaper backup and the managed virtual environment.
+  Diagnostics and offline refresh passed. Uninstall with `--purge` restored
+  the exact wallpaper setting and retained the virtual environment.
+- **Linux Mint XFCE, one monitor.** Fresh install, timer setup, diagnostics,
+  offline refresh and uninstall succeeded. The tester confirmed the original
+  wallpaper returned. The test recorded FAIL because it rejected systemd
+  exit code 4 with `inactive` after removal of the timer unit. The automated
+  comparison of wallpaper settings and checks of retained files did not run.
+
+### Earlier versions
 
 - Linux Mint XFCE, X11, 1920×1080: alpha.7, alpha.10, alpha.11 and the alpha.12
   short check (35/35: update from alpha.11, all scenes, timer, uninstall,
@@ -91,11 +102,6 @@ Core v0.1.3:
   matching SHA-256, verified against Core v0.1.3 with `delivery.py`, and tested
   with clean install, update from beta.1 preserving settings, cache and backup,
   and uninstall with wallpaper restore.
-- Beta.3 candidate: verified in isolation with the full test suite, including
-  Core v0.1.4 delivery checks, diagnostics/localization, installer/update,
-  rollback and uninstall/restore tests. The release archive is built and
-  verified during publication. Live desktop hardware checks for beta.3 have
-  not been performed yet.
 
 The full environment table and remaining limitations are in
 [README.md](README.md) and [README.ru.md](README.ru.md).
@@ -144,11 +150,8 @@ are removed. Configuration, measurements and the virtualenv remain unless
   monitors; per-monitor scenes are not included.
 - Scenes, assets, ranges, city and interval are changed manually; there is no
   automatic rotation.
-- Live alpha.12 coverage is limited to Linux Mint XFCE and MATE; earlier live
-  sessions covered Cinnamon, GNOME and LXQt on earlier versions. Beta.1 and
-  beta.2 were verified only in isolation and were not run in live desktop
-  sessions. Beta.3 was verified in isolation only; live hardware checks for
-  beta.3 have not been performed yet.
+- Beta.3 desktop checks covered Linux Mint XFCE and MATE with one monitor.
+  Cinnamon, GNOME and LXQt results apply to earlier versions.
 - Clock-skew behavior was tested in isolation, not with a live system-clock
   shift; the southern-hemisphere Landscape orientation was checked offscreen,
   not on a physical desktop. Scaling, sleep, reboot, multi-monitor and the full

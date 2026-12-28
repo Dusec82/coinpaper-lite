@@ -641,28 +641,21 @@ it adds the Core 0.1.4 scene updates, read-only diagnostics,
 English/Russian localization, unified installer/update summaries and structured
 rollback errors, localized uninstall/restore output with stricter backup
 validation, and the bilingual privacy and security documents included in the
-archive. Beta.3 has been verified in isolation; live desktop hardware checks
-for beta.3 have not been performed yet. Beta.1 and beta.2 were verified in
-isolation. Desktop adapters have also been tested with real gsettings via the
-keyfile backend and with simulated XFCE and LXQt commands. Hardware checks were
-made on alpha.12 only in Linux Mint XFCE and MATE; earlier Lite versions were
-tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME Wayland and
-Lubuntu LXQt. On MATE the user also confirmed that the exchange label is visible
-above the bottom panel. Remaining limitations are listed in [limits and
-testing](#limits-and-testing).
+archive. See [Limits and testing](#limits-and-testing) for the results and
+the scope of the desktop checks.
 
 ## Limits and testing
 
-Hardware and live verification results are summarized below. Only alpha.12 has
-new live coverage in this cycle: Linux Mint XFCE (including the alpha.12 short
-check) and Linux Mint MATE. Earlier Lite versions cover Cinnamon, GNOME and
-LXQt. Beta.1, beta.2 and beta.3 were verified in isolation, not in new hardware
-runs; live hardware checks for beta.3 have not been performed yet.
-"Short check" refers to the automated alpha.12 hardware kit; it does not replace
-the manual scenarios listed in the last column.
+The beta.3 candidate was tested on Linux Mint with one active monitor.
+The final ZIP differs from the tested candidate only in the English and
+Russian README and CHANGELOG files. The short checks did not cover sleep,
+reboot, scaling or multiple monitors. Cinnamon, GNOME and LXQt results
+below come from earlier versions.
 
 | Environment | Lite versions | Verified live scenarios | Remaining limits |
 |---|---|---|---|
+| Linux Mint XFCE | beta.3 | Fresh install in a managed virtual environment, timer enabled, diagnostics in English and Russian, offline refresh and unit regeneration. Uninstall succeeded and the tester confirmed the original wallpaper returned. | The test reported FAIL because it rejected the inactive timer after its unit was removed. It stopped before comparing XFCE properties and checking retained files. |
+| Linux Mint MATE | beta.2 → beta.3 | All 15 checks passed. The update preserved settings, the wallpaper backup and the managed virtual environment. Diagnostics and offline refresh passed. Uninstall with `--purge` restored the exact wallpaper setting and kept the virtual environment. | One monitor, managed environment only. |
 | Linux Mint 22.3, Cinnamon, X11, 1920×1080 | alpha.2, alpha.4, alpha.5 → alpha.6 | Fresh install with a managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration, backup and virtualenv, settings window opened from the menu (alpha.4/alpha.5), uninstall and wallpaper restore | alpha.12 was not run live; scaling, sleep, reboot and a second monitor were not tested |
 | Ubuntu 26.10, GNOME, Wayland, 3072×1728 | alpha.5 → alpha.6 | Install with an existing virtualenv, update preserving configuration, backup and virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore | alpha.12 was not run live; scaling, sleep, reboot and a second monitor were not tested |
 | Linux Mint, XFCE, X11, 1920×1080 | alpha.7, alpha.10, alpha.11, alpha.12 | alpha.7: installation, timer, visual check and restore. alpha.10: two active monitors from installation, sleep and reboot. alpha.11: eDP-1 with HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: short check of update alpha.11 → alpha.12, all scenes, timer, uninstall and restore (35 PASS) | The alpha.12 short check used one monitor and did not repeat scaling, sleep or reboot; an earlier alpha.10 hotplug attempt failed before fixes |
@@ -694,11 +687,9 @@ the manual scenarios listed in the last column.
   English/Russian CLI help and reports, installer/update summaries and
   structured rollback diagnostics, and localized uninstall/restore behavior
   including backup validation and `--remove-venv` refusals; Core delivery
-  checks cover Core v0.1.4. Live sessions and short checks are summarized in
-  the table above; scaling, sleep, reboot and physical-monitor scenarios were
-  tested only on XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt,
-  and beta.1, beta.2 and beta.3 were not run live on any desktop; they were
-  verified in isolation.
+  checks cover Core v0.1.4. Beta.1 was tested in isolation. Beta.2 was also
+  installed on MATE as the starting point for the beta.3 update. The earlier
+  multi-monitor, sleep and reboot checks were performed on XFCE.
 - Quote requests are public HTTPS `GET` requests with an empty body to
   Coinbase, Kraken or Bitstamp. Coinbase receives the selected symbol
   (`BTC`, `ETH` or `SOL`), granularity in seconds and Unix `start`/`end`
