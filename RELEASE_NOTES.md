@@ -155,8 +155,9 @@ are removed. Configuration, measurements and the virtualenv remain unless
 - Clock-skew behavior was tested in isolation, not with a live system-clock
   shift; the southern-hemisphere Landscape orientation was checked offscreen,
   not on a physical desktop. Scaling, sleep, reboot, multi-monitor and the full
-  MATE manual checklist were not repeated for every desktop, and
-  `--remove-venv` was not run live.
+  MATE manual checklist were not repeated for every desktop. On XFCE,
+  the tester accepted the default No at the `--remove-venv` prompt.
+  Confirmed deletion of the virtual environment was tested only in isolation.
 - Performance figures in README were measured with the earlier Core v0.1.3
   bundle and have not been re-measured for Core v0.1.4.
 - An existing wallpaper backup belongs to the desktop that created it. Restore
