@@ -2041,7 +2041,20 @@ class DiagnosticsCliIntegrationTest(unittest.TestCase):
         env["LC_MESSAGES"] = ""
         return env
 
+    def use_fixed_disk_space(self):
+        # The runner can allocate blocks between CLI processes. Give both
+        # locales the same input so the full JSON must still match byte for byte.
+        fixture = self.base / "fixed-space"
+        fixture.mkdir()
+        (fixture / "sitecustomize.py").write_text(
+            "import shutil\n"
+            "from collections import namedtuple\n"
+            "Usage = namedtuple('Usage', 'total used free')\n"
+            "shutil.disk_usage = lambda path: Usage(16 << 30, 8 << 30, 8 << 30)\n")
+        self.env.update(PYTHONPATH=str(fixture), PYTHONDONTWRITEBYTECODE="1")
+
     def test_check_commands_json_language_independent_and_read_only(self):
+        self.use_fixed_disk_space()
         env_en = self.localized_env(self.env, "en_US.UTF-8")
         env_ru = self.localized_env(self.env, "ru_RU.UTF-8")
         before = self.snapshot()
@@ -2054,6 +2067,9 @@ class DiagnosticsCliIntegrationTest(unittest.TestCase):
         payload = self.json_payload(script_en)
         self.json_payload(script_ru)
         self.json_payload(shell_ru)
+        self.assertIn(8 << 30, [
+            item["data"]["free_bytes"] for item in payload["checks"]
+            if item["group"] == "disk"])
         self.assertEqual(script_en.stdout, script_ru.stdout)
         self.assertEqual(script_en.stdout, shell_ru.stdout)
         self.assertEqual(script_en.stderr, "")
@@ -2264,6 +2280,7 @@ class DiagnosticsCliIntegrationTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_doctor_language_and_json_independence(self):
+        self.use_fixed_disk_space()
         save(self.paths, make_config(language="en"))
         env_ru = self.localized_env(self.env, "ru_RU.UTF-8")
         env_en = self.localized_env(self.env, "en_US.UTF-8")
