@@ -109,16 +109,39 @@ function cloud(c,x,y,w,h,opacity,seed) {
     }
     c.restore()
 }
-function drawMoon(c,w,h,u,clock) {
+function drawMoon(c,w,h,u,clock,colors) {
     const m=clock.moon
     if (!m.visible || m.fraction<.001) return
     const x=m.x*w,y=m.y*h,r=u*.019
+    const es=.062*Math.pow(1-m.fraction,1.2)*(1-clock.light)*(1-clock.light)
     c.save()
+    if (es>.0005) {
+        const sg=c.createLinearGradient(0,0,0,h)
+        sg.addColorStop(0,colors[0])
+        sg.addColorStop(.34,colors[1])
+        sg.addColorStop(.57,colors[2])
+        sg.addColorStop(.86,colors[6])
+        c.globalAlpha=m.visible
+        c.fillStyle=sg
+        c.beginPath()
+        c.arc(x,y,r,0,Math.PI*2)
+        c.fill()
+    }
     c.globalAlpha=m.visible*(1-.68*clock.light)
     diffuse(c,x,y,u*.16,"#a0c9ff",.17*m.fraction*(1-clock.light))
     diffuse(c,x,y,u*.049,"#cfeaff",.27*m.fraction*(1-clock.light))
     c.translate(x,y)
     c.rotate(m.tilt)
+    if (es>.0005) {
+        const eg=c.createRadialGradient(-r*.22,0,0,0,0,r)
+        eg.addColorStop(0,Qt.alpha("#8fb4dc",es))
+        eg.addColorStop(.78,Qt.alpha("#8fb4dc",es*.92))
+        eg.addColorStop(1,Qt.alpha("#8fb4dc",es*.74))
+        c.fillStyle=eg
+        c.beginPath()
+        c.arc(0,0,r,0,Math.PI*2)
+        c.fill()
+    }
     c.beginPath()
     c.arc(0,0,r,-Math.PI/2,Math.PI/2)
     // Project the terminator as a half ellipse from bottom to top.
@@ -143,18 +166,22 @@ function draw(c,w,h,u,clock,colors) {
     c.save()
     if (clock.light<1) {
         c.globalAlpha=(1-clock.light)*(1-.62*(clock.moonlight || 0))
+        const starCols=["#bcd8ff","#dbeaff","#f4f7ff","#ffe9c8","#ffd2a0"]
+        const s=u/1080, horizonSpan=h*.5
         for(let i=0;i<850;i++) {
             const x=Math.abs((Math.sin(i*178.21)*23481.324)%1)*w
             const y=Math.abs((Math.sin(i*31.12)*9571.2)%1)*h*.48
             const a=Math.abs((Math.cos(i*.47)*3271.1)%1)
-            c.fillStyle=Qt.alpha("#dbeeff",(.17+.62*a)*(1-y/(h*.5)))
-            const size=(.6+1.3*a*a*a)*u/1080
+            const hCol=Math.abs((Math.sin(i*53.17+7.3)*19731.7)%1)
+            const ci=hCol<.18?0:hCol<.42?1:hCol<.74?2:hCol<.92?3:4
+            c.fillStyle=Qt.alpha(starCols[ci],(.20+.68*a*Math.sqrt(a))*(1-y/horizonSpan))
+            const size=(.8+1.5*a*a*a)*s
             c.fillRect(x,y,size,size)
         }
     }
     if (clock.moon) {
         c.globalAlpha=1
-        drawMoon(c,w,h,u,clock)
+        drawMoon(c,w,h,u,clock,colors)
     }
     else if (clock.light<1) {
         const mx=.667*w,my=.177*h

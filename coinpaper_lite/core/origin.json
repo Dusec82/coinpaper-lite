@@ -1,20 +1,20 @@
 {
-  "tag": "v0.1.3",
-  "commit": "342db601c44a591bc9317e9e8f745d26db7d3727",
+  "tag": "v0.1.4",
+  "commit": "7f70f7ca2f2eff127184b3fa1e3044efad4b2bd8",
   "files": {
-    "Aurora.qml": "153a48a947424218823a766dc7c6e162183665c95504b834a9780939ee59f679",
-    "Chart.qml": "53b45a559e575c142c258be969d59a99ffeca55fa7e343951373ea8aeec65828",
+    "Aurora.qml": "2a0d263cb61e047eb3be4d3e81bb0dfc1ae96b772bd196b10e564db07a149908",
+    "Chart.qml": "1378acb6b2939b74cede6b11aa3495f70bee95b76a07ac0c931cb43b98affa04",
     "Colors.js": "2108b70aaf75386381dc0e29a123d747adc414148ee1971298f8528051bb6998",
-    "Draft.js": "eca99c90e429465e70e2a7c562b59af093d0f148a39afa9b4618b4054c2490ee",
+    "Draft.js": "df3b042158917a94cee3613b8c754b51e3a31114c5e5337f1461f74b5c1eb5c9",
     "FeedState.qml": "e7053b321c243450a014f3608cb4e36823cb29788009e50235f3c56619c7ebfd",
     "LICENSE": "ed74e4b2b52901feb748b9da4240bc3b61b33d50e1a37901c71120a1fd036ef4",
-    "Landscape.js": "0ec02553b0877855ce05ce73972e3dd256c70bb0032bd84e6ee31eb49716af34",
-    "LandscapeLayers.qml": "ba729bccb285f363acaa087a0d6792aded8f0c4e0f5e8a6fe781f30f3362e178",
+    "Landscape.js": "358dbc965db5a3013bed5dd8b3de7637973f1bc051449bf7961fb6f6836f236c",
+    "LandscapeLayers.qml": "36a7e5252a9926dfdd592989ae8f2f0ad196c7db715f063d6e1ef33179dcd4bc",
     "Market.js": "a7dde8194520c066c563e7f5c72a9fb9da70e5935df99d2b8156672f82631eed",
     "ORIGIN.md": "1095c596e599c859a9240b38945460777cdfd99bc80349c8a0ce65f3fd6dbddf",
     "SceneSelection.qml": "789974a05d50987586cc81cfda0e876873ae0d668b03a07d262353224c838881",
     "Seasons.js": "0a95bc8c4c769dfe8386cc37edd3dc9944b6fc2df445235fec618583304ca3b0",
-    "Sky.js": "b8b35785c637d1e73c40bce710ed3f7a473d6e63edf10f827594b608ed84cedc",
+    "Sky.js": "961f32d2e6b55a2269cc9b46d8d223f97e638212bdc262587a00c8bd9d888b01",
     "Stage.qml": "fba1e810e8b966a64be0b95fa5c826483c9a06b275fe608725f28d05687f706b",
     "assets.json": "05a4f41f1b04ab7fdc6e7b1e6be83e5f601efa51d8a2fa43e63faf44c2465b47",
     "aurora.frag": "999ef048c79c91cb8b017ee61d16426052fd1bbe69e507265ae44a8cf1852fdb",
@@ -27,7 +27,7 @@
     "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
     "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
     "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
-    "scripts/quotes.py": "e30f611d392bdcd93dd13ed5c67dd89851ab94e17f856380c7bfaba84c882402",
+    "scripts/quotes.py": "ed575676cee2a10014e2a9eea30ca91b95f3da4168df8ff0239fca5bf6dd750d",
     "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
   }
 }
