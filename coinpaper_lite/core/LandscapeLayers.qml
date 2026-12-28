@@ -70,7 +70,7 @@ Item {
         objectName: "landscapeRidge"
         y: Math.floor(scene.chart.plotTop-scene.u*.04)
         height: Math.ceil(scene.height*.91)-y
-        cacheKey: scene.tintKey
+        cacheKey: scene.tintKey + "/" + scene.light.dir.key
         onPaint: if (scene.chart.quote && width && height)
             Scenery.market(context2d(),scene.chart,scene.chart.samples(),scene.light,scene.terrain)
     }
@@ -88,6 +88,7 @@ Item {
         width: 100
         height: 224
         transformOrigin: Item.TopLeft
+        opacity: 1-.12*scene.clock.light
         scale: scene.u/1080
         x: scene.sx-50*scale
         y: scene.tipY-170*scale

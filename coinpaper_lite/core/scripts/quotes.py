@@ -121,7 +121,7 @@ def clock_offset(headers):
 
 
 def request_json(url, timeout=5, offsets=None):
-    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.3"})
+    request = urllib.request.Request(url, headers={"User-Agent": "Coinpaper-Core/0.1.4"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         if offsets is not None:
             offset = clock_offset(getattr(response, "headers", {}))

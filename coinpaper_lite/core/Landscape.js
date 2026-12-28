@@ -115,13 +115,27 @@ function terrain(w,h,u,sx,depth) {
     }
     return {distant,forest,snowline}
 }
+function lightDirection(clock) {
+    // Quantized source positions match the drawing exactly and avoid repainting
+    // the cached ridge on every five-second clock step. Inactive sources are zeroed.
+    const sunOn = clock.light > .001
+    const moonOn = (clock.moonlight || 0) > .001 && !!clock.moon
+    const sx = sunOn ? Math.round(clock.x*20)/20 : 0
+    const sy = sunOn ? Math.round(clock.y*8)/8 : 0
+    const mx = moonOn ? Math.round(clock.moon.x*16)/16 : 0
+    const my = moonOn ? Math.round(clock.moon.y*16)/16 : 0
+    const key = [sunOn ? sx.toFixed(4) : "0", sunOn ? sy.toFixed(4) : "0",
+                 moonOn ? mx.toFixed(4) : "0", moonOn ? my.toFixed(4) : "0"].join(":")
+    return {sunX: sx, sunY: sy, moonX: mx, moonY: my, sunOn: sunOn, moonOn: moonOn, key: key}
+}
 function lighting(clock,change,season) {
     const colors=Seasons.tint(Sky.palette(clock,palette(change),change),season,clock)
     const snow=season ? season.frost : 0
     const silver=Colors.mix("#3c5774","#acc9e7",clock.moonlight || 0)
     const powder=Colors.mix(silver,Colors.mix("#ffddbc","#eef7ff",clock.day),clock.light)
-    return {clock,colors,season,snow,powder}
+    return {clock,colors,season,snow,powder,dir:lightDirection(clock)}
 }
+
 function background(c,v,terrain,light,sy) {
     const w=v.width,h=v.height,u=v.u,sx=w-v.edge
     const {clock,colors}=light
@@ -139,12 +153,51 @@ function background(c,v,terrain,light,sy) {
         },g)
     }
 }
+function bellEnv(pos, center, width) {
+    const d = Math.abs(pos-center)/width
+    return d >= 1 ? 0 : 1-d*d
+}
+function envelopeGradient(c, w, col, peakA, baseA, center, width) {
+    const g = c.createLinearGradient(0, 0, w, 0)
+    for (let i=0; i<=16; i++) {
+        const pos = i/16
+        const a = baseA + (peakA-baseA)*bellEnv(pos, center, width)
+        g.addColorStop(pos, Qt.alpha(col, a))
+    }
+    return g
+}
+
+function combinedGlowGradient(c, w, col, peakA, baseA, center, w1, w2) {
+    const g = c.createLinearGradient(0, 0, w, 0)
+    for (let i=0; i<=16; i++) {
+        const pos = i/16
+        const a1 = baseA + (peakA-baseA)*bellEnv(pos, center, .34)
+        const a2 = peakA*.14 + (peakA*.72 - peakA*.14)*bellEnv(pos, center, .24)
+        const aIn = a1 + a2*(1-a1)
+        const aMean = (aIn*w2 + a1*(w1-w2))/w1
+        g.addColorStop(pos, Qt.alpha(col, Math.min(1, aMean)))
+    }
+    return g
+}
+
+function fillRimBand(c, pts, nx, ny, hw, style) {
+    const n = pts.length
+    c.beginPath()
+    for (let i=0; i<n; i++) {
+        const x = pts[i].x + nx[i]*hw, y = pts[i].y + ny[i]*hw
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y)
+    }
+    for (let i=n-1; i>=0; i--) c.lineTo(pts[i].x - nx[i]*hw, pts[i].y - ny[i]*hw)
+    c.closePath()
+    c.fillStyle = style
+    c.fill()
+}
+
 function market(c,v,pts,light,terrain) {
     const {clock,colors}=light
     const [,,,fog,sun,far,rock,ink]=colors
     const w=v.width,h=v.height,u=v.u
     const end=pts[pts.length-1],sx=end.x,sy=end.y
-    // Paint a faceted near face whose upper contour is the price path.
     const slope=c.createLinearGradient(0,v.plotTop,0,h*.866)
     slope.addColorStop(0,Colors.mix(rock,far,.38))
     slope.addColorStop(.48,rock)
@@ -159,12 +212,8 @@ function market(c,v,pts,light,terrain) {
     c.closePath()
     c.fillStyle=slope
     c.fill()
-    // The ridge has a transparent canvas of its own. Its alpha can mask
-    // the facets directly without a complex clip path on every polygon.
     c.globalCompositeOperation="source-atop"
     if (light.snow>.001) {
-        // A broken snowline covers high ground first. The alpha mask keeps
-        // the snow below the moving price contour even during interpolation.
         const level=h*(.34+.31*light.snow)
         const snow=c.createLinearGradient(0,h*.32,0,level+h*.044)
         snow.addColorStop(0,Qt.alpha(light.powder,.91*Sky.smooth(0,.35,light.snow)))
@@ -179,24 +228,87 @@ function market(c,v,pts,light,terrain) {
         c.fillStyle=snow
         c.fill()
     }
-    const face=Colors.mix("#96bce2","#f7eacd",clock.day)
+    const dir = light.dir
+    const sunStrength = dir.sunOn ? clock.light : 0
+    const moonStrength = dir.moonOn ? (clock.moonlight || 0) : 0
+    const golden = clock.light*(1-clock.day)
+    const dayFace = Colors.mix("#96bce2","#f7eacd",clock.day)
+    const sunLitCol = Colors.mix(Colors.mix(dayFace, rock, .26), sun, Math.min(.7, golden*.65))
+    const moonLitCol = Colors.mix(Colors.mix("#7ba4d4", "#d5eaff", Math.min(1, moonStrength)), rock, .14)
+    const moonWeight = moonStrength*1.3
+    const litCol = (sunStrength + moonWeight) > 1e-4
+        ? Colors.mix(moonLitCol, sunLitCol, sunStrength/(sunStrength+moonWeight))
+        : dayFace
+    const shadowCol = Colors.mix(ink, far, .04+.05*clock.day)
+
+    const sunX = dir.sunX*w, sunY = dir.sunY*h
+    const moonX = dir.moonX*w, moonY = dir.moonY*h
+    const nPts = pts.length
+    const moonLitGain = .78, moonShdGain = .7
+    const energies = []
+    let sumE = 0
     for (let i=1;i<pts.length;i++) {
-        const a=pts[i-1],b=pts[i],lit=b.y>a.y
+        const a=pts[i-1],b=pts[i]
+        const mx=(a.x+b.x)/2, my=(a.y+b.y)/2
+        const p0=pts[Math.max(0,i-4)], p1=pts[Math.min(pts.length-1,i+4)]
+        const tdx=p1.x-p0.x, tdy=p1.y-p0.y, tl=Math.hypot(tdx,tdy)||1
+        const nx=tdy/tl, ny=-tdx/tl
+        let energy = 0
+        if (sunStrength > 0) {
+            const lx=sunX-mx, ly=sunY-my, ll=Math.hypot(lx,ly)||1
+            energy += ((nx*lx+ny*ly)/ll)*sunStrength
+        }
+        if (moonStrength > 0) {
+            const lx=moonX-mx, ly=moonY-my, ll=Math.hypot(lx,ly)||1
+            const d=(nx*lx+ny*ly)/ll
+            energy += d*moonStrength*(d > 0 ? moonLitGain : moonShdGain)
+        }
+        energies.push(energy)
+        sumE += energy
+    }
+    const meanE = energies.length ? sumE/energies.length : 0
+    const litAmp = .13, shdAmp = .24, scoreScale = 1.15
+    for (let i=1;i<pts.length;i++) {
+        const a=pts[i-1],b=pts[i]
+        const t = Math.max(0, Math.min(1, .5 + (energies[i-1]-meanE)*scoreScale))
+        const hiPart = Math.max(0, 2*t-1), loPart = Math.max(0, 1-2*t)
+        const grain = .82 + .36*hash(i)
+        const alpha = (.018 + litAmp*hiPart + shdAmp*loPart)*grain
         c.beginPath()
         c.moveTo(a.x,a.y)
         c.lineTo(b.x,b.y)
         for(let k=1;k<=5;k++) c.lineTo(b.x+u*(k*.017+hash(i+k)*.026),b.y+u*k*.038)
         c.lineTo(a.x+u*.019,a.y+u*.056)
         c.closePath()
-        c.fillStyle=lit ? Qt.alpha(face,(.024+hash(i)*.059)*(1+clock.day*.74+(clock.moonlight || 0)*.62)) : Qt.alpha(ink,.07+hash(i)*.25)
+        c.fillStyle = Qt.alpha(t >= .5 ? litCol : shadowCol, alpha)
         c.fill()
     }
     c.restore()
-    const rim=c.createLinearGradient(0,0,w,0)
-    rim.addColorStop(0,Qt.alpha("#e6f4f4",.56))
-    rim.addColorStop(1,Qt.alpha("#e6f4f4",.82))
+
+    // Crest rim: soft warm backlight on the sun side at dawn/dusk, original line otherwise.
+    const gx = Math.max(.02, Math.min(.98, dir.sunOn ? dir.sunX : .5))
+    const sunFactor = sunStrength
+    const rimCol = Colors.mix("#e6f4f4", sun, Math.min(.9, golden*.85))
+    if (golden > .005 && sunFactor > 0) {
+        const glowCol = Colors.mix("#ffcf96", sun, .3)
+        const peakA = .20*golden*sunFactor
+        const baseA = peakA*.22
+        const nxArr = new Array(nPts), nyArr = new Array(nPts)
+        for (let i=0; i<nPts; i++) {
+            const p0=pts[i>=1?i-1:0], p1=pts[i+1<nPts?i+1:nPts-1]
+            const dx=p1.x-p0.x, dy=p1.y-p0.y, invL=1/(Math.sqrt(dx*dx+dy*dy)||1)
+            nxArr[i]=dy*invL
+            nyArr[i]=-dx*invL
+        }
+        const W1 = Math.max(3, u*.0075), W2 = Math.max(2, u*.0034)
+        fillRimBand(c, pts, nxArr, nyArr, W1*.5*1.05,
+                    combinedGlowGradient(c, w, glowCol, peakA, baseA, gx, W1, W2))
+    }
+    const nearA = Math.min(.95, .56 + golden*.28*sunFactor)
+    const farA = Math.min(.95, .82 - golden*.12)
+    const rim = envelopeGradient(c, w, rimCol, nearA, farA, gx, .38)
     c.strokeStyle=rim; c.lineWidth=Math.max(1.1,u*.0017)
-    c.lineJoin="round"
+    c.lineJoin="round"; c.lineCap="butt"
     c.beginPath()
     c.moveTo(pts[0].x,pts[0].y)
     for(const p of pts) c.lineTo(p.x,p.y)
@@ -212,6 +324,7 @@ function market(c,v,pts,light,terrain) {
         c.fillStyle=sun; c.fill()
     }
 }
+
 function foreground(c,v,terrain,light) {
     const {clock,colors}=light
     const [,,,fog,,,rock,ink]=colors
@@ -286,19 +399,25 @@ function line(c,x,y,xx,yy,col,lw) {
 }
 function beacon(c,p) {
     c.save()
-    c.scale(1,8.2)
-    radial(c,0,-6,16,p.glow,.44)
+    c.scale(1,4.4)
+    radial(c,0,-19,10.5,p.glow,.42)
     c.restore()
-    const beam=c.createLinearGradient(0,0,0,-163)
+    radial(c,0,-7,45,p.glow,.34)
+    radial(c,0,-3,26,p.core,.24)
+    const hazeBeam=c.createLinearGradient(0,0,0,-142)
+    hazeBeam.addColorStop(0,Qt.alpha(p.glow,.55))
+    hazeBeam.addColorStop(.25,Qt.alpha(p.glow,.38))
+    hazeBeam.addColorStop(.62,Qt.alpha(p.line,.20))
+    hazeBeam.addColorStop(1,Qt.alpha(p.line,0))
+    line(c,0,0,0,-142,hazeBeam,7.5)
+    const beam=c.createLinearGradient(0,0,0,-144)
     beam.addColorStop(0,p.light)
-    beam.addColorStop(.14,p.core)
-    beam.addColorStop(.36,p.line)
-    beam.addColorStop(.68,Qt.alpha(p.line,.58))
+    beam.addColorStop(.16,p.core)
+    beam.addColorStop(.40,p.line)
+    beam.addColorStop(.72,Qt.alpha(p.line,.55))
     beam.addColorStop(1,Qt.alpha(p.line,0))
-    line(c,0,0,0,-163,beam,2.4)
-    radial(c,0,-4,45,p.glow,.58)
-    radial(c,0,0,17,p.glow,.99)
-    line(c,-13,0,13,0,Qt.alpha(p.light,.55),.9)
+    line(c,0,0,0,-144,beam,2.5)
+    line(c,-14,0,14,0,Qt.alpha(p.light,.52),.9)
     dot(c,0,0,5.9,p.line)
     dot(c,0,0,4.2,p.core)
     dot(c,0,0,2.7,p.light)
