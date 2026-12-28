@@ -1,8 +1,8 @@
 {
-  "tag": "v0.1.4",
-  "commit": "7f70f7ca2f2eff127184b3fa1e3044efad4b2bd8",
+  "tag": "v0.1.5",
+  "commit": "b0f9228a10c15879c3fe5f92e7ddf21a30913277",
   "files": {
-    "Aurora.qml": "2a0d263cb61e047eb3be4d3e81bb0dfc1ae96b772bd196b10e564db07a149908",
+    "Aurora.qml": "0c7a12ff72999b59ebfc8b2443cd600dfeee4a68d853d124f60f3932c6276cc8",
     "Chart.qml": "1378acb6b2939b74cede6b11aa3495f70bee95b76a07ac0c931cb43b98affa04",
     "Colors.js": "2108b70aaf75386381dc0e29a123d747adc414148ee1971298f8528051bb6998",
     "Draft.js": "df3b042158917a94cee3613b8c754b51e3a31114c5e5337f1461f74b5c1eb5c9",
@@ -27,7 +27,7 @@
     "data/SunCalc.mjs": "c6d9b43a0ff321751f5c8bb8149328036b3114ab538682ca9e94d72c1a30dd7c",
     "data/cities.db": "9c2bd0ec934468ffb44d0da8f71349363fa3e12a3350db369332f7f3fd6147dc",
     "scripts/cities.py": "df78e765e133e620c1a82027af8160d88e92e601b0d3fed16fe691681c133684",
-    "scripts/quotes.py": "ed575676cee2a10014e2a9eea30ca91b95f3da4168df8ff0239fca5bf6dd750d",
+    "scripts/quotes.py": "8b0751435008b12c46d1ccf5c515ec274856f9b73745ce09a1b8480270720877",
     "tools/build_cities.py": "622f115fcf1ec24540cd99d73de7bc39f860a2d77cec673beb9b50fed5d0f7f9"
   }
 }
