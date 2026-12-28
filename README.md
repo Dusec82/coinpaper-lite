@@ -1,6 +1,6 @@
 # Coinpaper Lite · 0.1.0-beta.2
 
-[Русский](README.ru.md) · [Changes since beta.1](CHANGELOG.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since beta.1](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -8,17 +8,176 @@ desktop background. Scene, asset, range, city and timing are changed manually
 in a PySide6 settings window or from the CLI; there is no automatic scene
 rotation. No resident process or animated renderer is left behind.
 
-This is the second public beta release (0.1.0-beta.2), with bundled Coinpaper
-Core v0.1.3. Compared with beta.1, it adds the southern-hemisphere Landscape
-orientation and a localized system-clock hint; the settings window, installer
-and desktop adapters are unchanged. Beta.1 and beta.2 were verified in
-isolation. Desktop adapters have also been tested with real gsettings via the
-keyfile backend and with simulated XFCE and LXQt commands. Hardware checks were
-made on alpha.12 only in Linux Mint XFCE and MATE; earlier Lite versions were
-tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME Wayland and
-Lubuntu LXQt. On MATE the user also confirmed that the exchange label is visible
-above the bottom panel. Remaining limitations are listed in [limits and
-testing](#limits-and-testing).
+Before installing, check the [requirements](#requirements) below.
+Local data flows and the security model are described in
+[PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+
+## Quick start (published beta.2)
+
+The quick start below applies to the published `0.1.0-beta.2` archive. The
+optional diagnostics, localization and structured error-reporting additions
+described below belong to current `develop` and are not in that archive; see
+[Published beta.2 and current develop](#published-beta2-and-current-develop).
+
+Download `coinpaper-lite-0.1.0-beta.2.zip` and `SHA256SUMS` from the
+[v0.1.0-beta.2 release](https://github.com/Dusec82/coinpaper-lite/releases/tag/v0.1.0-beta.2)
+(direct links:
+[coinpaper-lite-0.1.0-beta.2.zip](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.2/coinpaper-lite-0.1.0-beta.2.zip),
+[SHA256SUMS](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.2/SHA256SUMS)).
+Put both files in one directory, for example `~/Downloads`, and verify the
+archive **before extracting it**:
+
+```sh
+cd ~/Downloads
+sha256sum -c SHA256SUMS
+```
+
+The check must print `coinpaper-lite-0.1.0-beta.2.zip: OK`. Then extract the
+archive and run the installer as your desktop user:
+
+```sh
+install_dir="$(mktemp -d "$HOME/coinpaper-lite.XXXXXX")" &&
+unzip -q coinpaper-lite-0.1.0-beta.2.zip -d "$install_dir" &&
+cd "$install_dir" &&
+./install.sh
+```
+
+The `&&` chain and a fresh directory ensure that if extraction fails,
+`./install.sh` does not run from an older or partially extracted directory.
+
+`./install.sh` is the recommended command for both installation and updates.
+It does not use `sudo`: it installs the application into your user directories,
+creates a user virtualenv and installs PySide6 6.12.1 only when the current
+Python does not already provide exactly that version (this may download several
+hundred MiB and needs network access), applies the first wallpaper after
+saving the previous one, and enables `coinpaper-lite.timer`. The first apply
+also uses the network for quotes.
+
+Open **Coinpaper Lite Settings** from the application menu or run
+`~/.local/bin/coinpaper-lite settings` (use the full path if `~/.local/bin` is
+not in `PATH`).
+
+## Published beta.2 and current develop
+
+Two states are documented separately:
+
+- **Published beta.2 archive** (download links in Quick start): use the beta.2
+  instructions and shared behavior marked below. It has `init`, `apply`,
+  `render`, `restore`, `status`, `stats`, `units`, `settings`, `uninstall`, the
+  beta.2 installer options and the existing English CLI/installer output. It
+  does **not** include `./install.sh --check`, `coinpaper-lite doctor`, L2
+  English/Russian localization, structured error reports, the path-bearing
+  uninstall summary or the other L2 changes listed here.
+- **Current develop**: the L2 changes below are on `develop`, are not in the
+  published beta.2 archive, and are intended for the next beta archive.
+
+Current `develop` includes:
+
+- read-only environment diagnostics: `./install.sh --check` before installation
+  and `coinpaper-lite doctor` for an installed or partially installed
+  application, with human-readable EN/RU reports, language-independent
+  `--json`, stable check IDs and exit status 1 only when a check fails;
+- complete English/Russian localization: CLI help and argument errors, human
+  diagnostics, installation/update progress and summaries, first-apply and
+  timer handling, `--units-only`, structured installation/rollback errors, and
+  uninstall/restore messages; a valid configured `language` takes priority
+  over the locale;
+- a unified installation/update summary with installation type, `Application`,
+  `Configuration`, `Systemd units`, `Desktop launcher`, optional `PATH` hint,
+  `Wallpaper`, `Timer`, `Result`, and copyable `Next`/`Then` commands, using
+  shell-quoted paths and unbroken command lines;
+- first-apply `subprocess.TimeoutExpired`/`OSError` handling that keeps the
+  application installed, continues requested timer setup, prints a retry
+  command and returns a nonzero status; `--no-systemctl` taking priority over
+  `--enable`; and a manual-apply recommendation for
+  `--enable --no-systemctl` without `--apply`;
+- localized error reports separated into cause, consequences, technical
+  details and recommended action; successful and incomplete rollback are
+  distinguished with per-path diagnostics and preserved previous-package or
+  backup paths; partial virtualenvs are reported safely; recommendations
+  preserve user data and do not suggest bypassing protections or manually
+  deleting user files;
+- stricter wallpaper backup handling: GSettings validates the whole backup
+  (including every key and value) before writing anything and reports
+  malformed `keys` as `BackupError` instead of `ValueError`; XFCE accepts
+  legacy numeric string `style` values while rejecting invalid values; a
+  corrupted backup is reported differently from a desktop-environment error;
+- localized uninstall and restore output with removed/restored/kept paths in
+  the final summary, localized `--purge` and `--remove-venv` messages, a
+  confirmation warning whose default answer is `No`, localized refusal reasons,
+  and the existing ownership, symlink, lock and managed-virtualenv protections;
+- bilingual privacy and security documents: [PRIVACY.md](PRIVACY.md),
+  [PRIVACY.ru.md](PRIVACY.ru.md), [SECURITY.md](SECURITY.md) and
+  [SECURITY.ru.md](SECURITY.ru.md).
+
+Sections and notes marked "current develop" describe these changes; unmarked
+installation, update and removal instructions apply to both the published
+beta.2 archive and current develop.
+
+## Install, update and remove commands
+
+| Task | Command |
+|---|---|
+| Install | Verify `SHA256SUMS`, extract the archive, run `./install.sh` |
+| Update | Verify `SHA256SUMS` of the new archive, extract it, run `./install.sh` again |
+| Restore previous wallpaper only | `~/.local/bin/coinpaper-lite restore` (or `restore --json`) |
+| Remove application and restore wallpaper | `~/.local/bin/coinpaper-lite uninstall` or `./uninstall.sh` |
+| Remove application, settings, measurements and quote cache | `~/.local/bin/coinpaper-lite uninstall --purge` |
+| Also remove the installer-managed virtualenv | `~/.local/bin/coinpaper-lite uninstall --purge --remove-venv` |
+
+`./install.sh` is the recommended normal update path: configuration, the saved
+wallpaper backup, quote cache and the managed virtualenv are preserved.
+`python3 install.py` is the lower-level interface with explicit flags;
+`./uninstall.sh` from the extracted archive accepts the same uninstall flags as
+the installed command. `--purge` and `--remove-venv` are independent options;
+combine them only when you want to remove both saved data and the managed
+virtualenv.
+
+The optional pre-install check `./install.sh --check` and the `doctor` command
+are current-develop additions, not published beta.2 commands; see
+[Installation and update details](#installation-and-update-details) and
+[Environment diagnostics](#environment-diagnostics).
+
+## What uninstall keeps and which wallpaper is restored
+
+Uninstall stops the owned timer first, restores the previous wallpaper when a
+backup exists, and then removes the owned systemd user units, the application,
+link and desktop launcher. If restoring fails, the application and backup are
+kept so the operation can be retried.
+
+**Decide about removing the managed virtualenv before the application is
+removed:** pass `--remove-venv` in the same uninstall command. Once the
+application directory is removed, the installation metadata needed to remove
+the managed virtualenv is gone, so a later uninstall cannot remove it.
+
+`restore` only restores the wallpaper and removes the backup; it does not
+uninstall the application. If an owned timer exists and `systemctl --user`
+cannot stop it, uninstall aborts before restoring the wallpaper or removing
+files; only explicit `--no-systemctl` skips those systemd calls and lets
+uninstall proceed without stopping the timer.
+
+- **Wallpaper restored:** the desktop wallpaper settings saved before the first
+  Coinpaper Lite apply. Manual wallpaper changes made after the first apply are
+  not stored as a new backup and are replaced by the original backup on
+  `restore` or uninstall. If no backup exists, for example when the first apply
+  never succeeded, uninstall leaves the current wallpaper unchanged. A backup
+  belongs to the desktop session that created it; restore it in that session
+  before switching desktops.
+- **Kept by default:** configuration
+  (`~/.config/coinpaper-lite/config.json`), state and measurements
+  (`~/.local/state/coinpaper-lite`, including `current.png`; `backup.json` and
+  `last.json` are removed after a successful restore), quote cache
+  (`~/.cache/coinpaper-lite`), and the installer-managed virtualenv (usually
+  `~/.local/share/coinpaper-lite-venv`; its path and size are printed).
+  `--purge` removes configuration, state and quote cache but never the
+  virtualenv.
+- **When to choose `--remove-venv`:** only when you want to delete the
+  installer-managed virtualenv and free the space used by PySide6 and its
+  dependencies (typically several hundred MiB). It asks for explicit
+  confirmation and performs safety checks; if the application used system
+  Python and PySide6, no managed virtualenv exists. Without `--remove-venv`
+  the virtualenv stays for a later reinstall or update. `--keep-venv` is
+  accepted for compatibility and cannot be combined with `--remove-venv`.
 
 ## Requirements
 
@@ -35,21 +194,161 @@ testing](#limits-and-testing).
 - systemd user units for automatic refreshes. `coinpaper-lite apply` can also
   be called from cron or any other scheduler.
 - The installer can create a user virtualenv and install PySide6 6.12.1
-  without touching system packages. `python3-venv` must be available.
+  without touching system packages. Creating a virtualenv requires
+  `python3-venv` (or the distribution's equivalent); with the default options,
+  if the current Python already provides PySide6 6.12.1, no virtualenv is
+  created.
 - No separate core installation is needed; the pinned Core v0.1.3 is bundled.
 
-## Install and update
+## Environment diagnostics
 
-Extract `coinpaper-lite-0.1.0-beta.2.zip` and run as your desktop user:
+**Current develop only (not in the published beta.2 archive).** Current
+develop provides two read-only diagnostic commands:
+
+- `./install.sh --check` (equivalent to `python3 install.py --check`) is the
+  optional pre-install check. It checks
+  the environment **before installation**. It does not install files, create a
+  virtualenv, write configuration or systemd units, render/apply a wallpaper,
+  or make exchange quote requests. It accepts `--json` and the
+  interpreter/virtualenv selection options `--python PATH`, `--setup-venv` and
+  `--venv-dir PATH`, so a planned Python or virtualenv can be checked without
+  creating it. With `install.py`, `--json` is accepted only together with
+  `--check`.
+- `~/.local/bin/coinpaper-lite doctor` checks an **installed** copy (and
+  diagnoses partial or damaged installations). If the application directory is
+  absent, its `install` check is reported as `SKIP` while environment checks
+  still run. It accepts `--json` and the same `--python`, `--setup-venv` and
+  `--venv-dir` options; without an explicit selection, valid installation
+  metadata selects the recorded interpreter and managed virtualenv. Use the
+  full path if `~/.local/bin` is not in `PATH`.
+
+Both commands inspect local state and run local read-only probes. Checks cover:
+Linux and x86-64-v2 CPU features (when applicable); Python version plus
+`sqlite3`, `ssl`, `zoneinfo`, `venv`/ensurepip/pip availability; pinned
+PySide6 6.12.1 and an offscreen Qt Quick/Shapes/Effects probe; free disk space
+and write access for application, virtualenv, configuration, state and cache
+paths; desktop detection, desktop tools/schema and screen resolution
+(`gsettings`, `xfconf-query`/`xrandr`, `pcmanfm-qt`/LXQt session);
+configuration validity; user systemd availability and
+timer state; and whether the installed bin directory is in `PATH`. The
+pre-install check reports environment readiness; `doctor` additionally checks
+the installed application directory, launcher, `install.json` metadata,
+installed interpreter and managed virtualenv.
+
+The check does not download packages or contact exchanges; reachability of
+PyPI and exchange endpoints is tested only when installation or a live
+`apply` actually performs those operations.
+
+Text reports are localized: a valid configured `language` in `config.json`
+takes priority over the locale (`ru*` selects Russian, otherwise English).
+The report has sections `Required checks`, `Warnings`, `Unverified` and
+`Skipped / notes`. Each result has one status (the Russian UI uses localized
+labels for the non-OK statuses):
+
+| Status | JSON value | Meaning and interpretation |
+|---|---|---|
+| `OK` | `ok` | The check passed (or an informational note was confirmed). |
+| `WARN` | `warn` | Non-blocking warning or limitation; review it, but it does not fail the check. |
+| `FAIL` | `fail` | Blocking problem; fix it before installing or repair the installed application; exit status is `1`. |
+| `SKIP` | `skip` | The check was not run, for example the Qt probe when PySide6 is unavailable or systemd when it is unavailable. A skipped check is not proof of success. |
+| `UNVERIFIED` | `unverified` | A required condition could not be confirmed, for example unknown x86-64 CPU flags. Review it manually; with no `FAIL` the exit status is still `0`, but the verdict says installation is not confirmed. |
+
+At the end, the report prints a localized summary (passed, warnings, failed
+checks, root causes, skipped, unverified), `Verdict:` and `Next:`. Related
+failures from one cause are merged in the text report; for example, an
+unusable selected Python interpreter can fail both Python and PySide6 checks
+and is shown as one root cause with `Failed checks:` in `Details`, so the
+`failed checks` count can exceed `root causes`. `Details:` carries the
+technical error and `Recommendation:` suggests a safe next step. The verdict
+priority is `FAIL` → `UNVERIFIED` → `WARN`+`SKIP` → `SKIP` → `WARN` → `OK`.
+
+The exit status is `1` when at least one result has status `FAIL`, and `0`
+otherwise, including reports whose only non-OK results are `WARN`, `SKIP` or
+`UNVERIFIED`. Check the summary, verdict and JSON counts rather than relying
+on the exit status alone. The same `exit_code` is written to JSON.
+
+`--json` prints a stable, language-independent report for scripts, logs and
+regression checks. It contains no localized prose; the output is identical
+under English and Russian locales or configuration. The following is an
+**abridged example**: `checks` shows only one of the many checks and omits the
+rest; `counts` is illustrative rather than a complete report from this machine.
+
+```json
+{
+  "ok": true,
+  "exit_code": 0,
+  "counts": {"ok": 12, "warn": 0, "fail": 0, "skip": 2, "unverified": 0},
+  "checks": [
+    {
+      "id": "pyside6",
+      "group": "pyside6",
+      "severity": "required",
+      "status": "ok",
+      "message_key": "diag.pyside6.exact",
+      "recommendation_key": null,
+      "params": {"version": "6.12.1", "python": "/usr/bin/python3"},
+      "data": {}
+    }
+  ]
+}
+```
+
+`ok` is `true` when `exit_code` is `0` (no failed checks); it does not mean
+that every check was run or verified—inspect `counts` and each status. `group`
+identifies the area (`os`, `cpu`, `python`, `pyside6`, `qt`, `disk`,
+`permissions`, `desktop`, `config`, `systemd`, `path`, and `install` in
+`doctor`); `severity` is `required`, `warning` or `info`. Stable check IDs
+include `os`, `cpu.x86_64_v2` (or `cpu.architecture`), `python.version`,
+`python.sqlite3`, `python.ssl`, `python.zoneinfo`, `python.venv`, `pyside6`,
+`qt`, `disk.*`, `permissions.*`, `desktop`, `desktop.gsettings`,
+`desktop.xfce`/`desktop.lxqt`, `desktop.resolution`, `config`, `systemd`,
+`systemd.timer`, `path`, and `install`. `message_key` and
+`recommendation_key` are localization keys; `params` and `data` are
+structured values. For example:
+
+```sh
+./install.sh --check
+./install.sh --check --json
+./install.sh --check --json --python /usr/bin/python3
+~/.local/bin/coinpaper-lite doctor
+~/.local/bin/coinpaper-lite doctor --json
+```
+
+## Installation and update details
+
+**Current develop only (not in the published beta.2 archive): optional
+pre-install diagnostics before installation.** From an extracted
+current-develop build, before running the installer you can run:
+
+```sh
+./install.sh --check
+```
+
+This check is read-only and does not install files or change configuration,
+units or wallpaper. Add `--json` for machine-readable output and
+`--python PATH`, `--setup-venv` or `--venv-dir PATH` to inspect a planned
+Python/virtualenv without creating it. In the published beta.2 archive this
+flag is unavailable; continue directly to `./install.sh`. See
+[Environment diagnostics](#environment-diagnostics) for statuses, exit codes
+and JSON interpretation.
+
+**Installation and update command for the published beta.2 archive and current
+develop:** extract the archive (the download links above point to
+`coinpaper-lite-0.1.0-beta.2.zip`) and run as your desktop user:
 
 ```sh
 ./install.sh
 ```
 
-`install.sh` is the one-command installer. It uses the current Python when it
-already imports PySide6; otherwise it creates
-`$XDG_DATA_HOME/coinpaper-lite-venv` and installs PySide6 6.12.1 there. It
-then copies the application to `$XDG_DATA_HOME/coinpaper-lite` (default
+`install.sh` is the one-command installer. It uses the current Python without
+a virtualenv only when that interpreter imports exactly PySide6 6.12.1;
+otherwise it creates `$XDG_DATA_HOME/coinpaper-lite-venv` and installs
+PySide6 6.12.1 and its dependencies there. `--python PATH` can select another
+interpreter that already imports PySide6 (the installer warns if its version
+differs from 6.12.1); `--setup-venv` and `--venv-dir PATH` request a virtualenv
+explicitly. A complete managed virtualenv with PySide6 6.12.1 is reused
+without downloading. It then copies the application to
+`$XDG_DATA_HOME/coinpaper-lite` (default
 `~/.local/share/coinpaper-lite`), links `~/.local/bin/coinpaper-lite`, creates
 a configuration with the detected desktop and `xrandr` resolution when none
 exists, renders and applies the first wallpaper (saving the backup first), and
@@ -66,8 +365,33 @@ to `PATH`; the installer prints a reminder when the directory is missing from
 
 The lower-level `python3 install.py` supports the same steps through options:
 `--auto-config`, `--apply`, `--enable`, `--setup-venv`, `--venv-dir PATH`,
-`--python PATH`, and `--force`. It writes `coinpaper-lite.service` and
+`--python PATH`, `--force` and `--units-only`, plus removal options
+`--uninstall`, `--keep-venv`, `--remove-venv` and `--purge`. `--no-systemctl`
+applies to uninstall in the published beta.2 archive; current develop also
+honors it during installation. Current develop adds `--check` for read-only
+diagnostics and accepts `--json` only together with `--check`; neither flag is
+available in the beta.2 archive. It writes `coinpaper-lite.service` and
 `coinpaper-lite.timer` to `$XDG_CONFIG_HOME/systemd/user`.
+
+`./install.sh` is recommended for normal updates as well as installation; it
+preserves configuration, the saved wallpaper backup, quote cache and the
+managed virtualenv.
+
+**Current develop only (not in the published beta.2 archive):** installer and
+update messages are localized in English/Russian using the configured language
+when valid, otherwise the locale. The final summary reports installation type
+(new or update with preserved configuration), application state and path,
+configuration state and path, systemd units, desktop launcher, an optional
+`PATH` hint, wallpaper and timer states, result, and copyable `Next`/`Then`
+commands. Long paths are wrapped but shell-quoted, recommended commands are
+not split across lines, and `--enable --no-systemctl` without `--apply`
+recommends the manual apply command. If the first apply fails or times out,
+the application stays installed, timer setup continues, the retry command is
+printed and the exit status is nonzero. Passing `--no-systemctl` skips
+systemctl calls during installation even when `--enable` is set. Passing
+`--units-only` reports a possible partial unit update (for example service
+written but timer failed) and recommends retrying with
+`./install.sh --units-only`.
 
 Open the settings window from the application menu or with
 `coinpaper-lite settings`. It selects scene, asset, range, city, width, height,
@@ -80,39 +404,86 @@ enables and restarts the timer, and immediately renders and sets the new
 wallpaper in a background thread so the window stays responsive. The same
 fields remain available from the CLI with `coinpaper-lite init --scene
 Landscape --symbol BTC --period 24H --city Moscow --width 1920 --height 1080
---interval 5`; after a manual CLI edit run `install.py --units-only` followed
-by `systemctl --user daemon-reload` and `systemctl --user restart
-coinpaper-lite.timer` if the interval changed. To update Lite, extract the new
-archive and run `./install.sh` or `python3 install.py` again; the
-configuration, saved wallpaper backup and virtualenv are preserved.
+--interval 5`; after a manual CLI edit run `./install.sh --units-only` (or
+`python3 install.py --units-only`) followed by `systemctl --user daemon-reload`
+and `systemctl --user restart coinpaper-lite.timer` if the interval changed. To
+update Lite, extract the new archive and run `./install.sh` again as your
+desktop user.
 
 ## Automatic installation and risks
 
-`./uninstall.sh` or `coinpaper-lite uninstall` restores the wallpaper saved
-before the first apply, disables and removes the user timer and units, removes
-the application, link and desktop launcher. The installer-managed virtualenv is
-kept by default: its path and disk usage are printed. `--keep-venv` is accepted
-for compatibility and also preserves it. `--purge` removes configuration, state
-and quote cache but does not remove the virtualenv. Only explicit `--remove-venv`
-removes it after a warning and user confirmation; it checks the installer marker,
-an absolute canonical path without symlinks, and protects home and system
-directories. On any doubt the virtualenv is kept with the reason. Combining
-`--keep-venv` and `--remove-venv` is an error.
+**Version note:** the localized installer/uninstaller messages, structured
+errors, detailed uninstall summary, stricter wallpaper-backup validation and
+the managed-virtualenv checks described below belong to current `develop` and
+were added after the published beta.2 release. See
+[PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for data flows, local
+storage, trust boundaries and limitations.
+
+`./uninstall.sh` or `coinpaper-lite uninstall` handles an owned user timer
+first: it is stopped and disabled through `systemctl --user`. If `systemctl` is
+unavailable or the stop/disable command fails, uninstall aborts with a nonzero
+status before restoring the wallpaper or removing owned unit files, the
+application or the backup. Only an explicit `--no-systemctl` skips these
+systemd calls and lets uninstall proceed without stopping the timer. If no
+owned timer exists, the systemd stop step is skipped. After the timer step,
+uninstall restores the wallpaper saved before the first apply, then removes
+owned unit files, the application, link and desktop launcher. The
+installer-managed virtualenv is kept by default: its path and disk usage are
+printed. `--keep-venv` is accepted for compatibility and also preserves it.
+`--purge` removes configuration, state and quote cache paths but does not
+remove the virtualenv; it skips absent paths and symlinked paths (including
+dangling links), and skips a directory containing an existing virtualenv path
+recorded in metadata. Current develop prints the removed, restored and kept
+paths in a localized uninstall summary, localizes `--purge` and `--remove-venv`
+messages and refusal reasons, and keeps the confirmation default as `No`
+(`[y/N]`). Errors from stopping the timer, taking the operation lock or
+restoring the wallpaper are localized with cause, consequences, technical
+details and a recommended action; corrupted wallpaper backups are reported
+separately from desktop-environment failures, and restore failure does not
+claim wallpaper settings were unchanged because an adapter may have partially
+applied them. Only explicit `--remove-venv` removes the virtualenv:
+before asking for confirmation it requires `managed_venv` to be strictly
+boolean `true`, checks the managed marker (a regular file, not a symbolic
+link), that the environment is not marked tainted or incomplete, an absolute
+canonical path without symlink components, and that the path is not a home,
+home ancestor or protected system directory; on any doubt it is kept with the
+reason. After an affirmative answer it repeats the safety validation and
+checks the previously loaded in-memory installation metadata (the application
+directory has already been removed, so metadata is not re-read from disk):
+`managed_venv` must still be strictly boolean `true`, the path must be
+unchanged, and marker content/identity and directory identity must be
+unchanged; if anything changed, the virtualenv is kept and the reason is
+printed. Combining `--keep-venv` and `--remove-venv` is an error.
 
 The scripts never call `sudo` and do not modify system packages, root files or
 system units. They write only below the user's home/XDG directories, the user
-systemd directory and the desktop's wallpaper settings. If `python3-venv` is
-missing, installation stops with the `sudo apt install python3-venv` hint.
-Network access is needed only to install the pinned PySide6 wheel into the
-virtualenv (typically several hundred MiB of disk space); an existing system
-PySide6 or `--python` avoids the download.
+systemd directory and the desktop's wallpaper settings. Current develop
+reports installation/update/rollback and uninstall/restore errors in localized
+cause/consequences/details/recommended-action sections, including successful
+versus incomplete rollback, every affected path, preserved backup or
+previous-package paths and partial virtualenvs; a failed update keeps the
+previous installation when rollback succeeds and reports the preserved path
+when it cannot complete. If a virtualenv is
+needed and `python3-venv` is missing, installation stops with the
+`sudo apt install python3-venv` hint. Installation has two separate network
+activities. First, `pip` downloads the pinned PySide6 6.12.1 distribution and
+its dependencies only when a virtualenv must be populated (typically several
+hundred MiB of disk space); with the default options no virtualenv is created
+and no package download occurs when the current interpreter already has
+exactly PySide6 6.12.1, and `--python PATH` also avoids the download when that
+interpreter can import PySide6 (a warning is printed if its version differs).
+Second, `./install.sh` automatically runs the first `apply` with quote
+refresh, so it also sends the public HTTPS quote requests described below to
+the exchanges; `python3 install.py` without `--apply` does not perform this
+quote request (a package download may still occur if a virtualenv is needed).
 
 Main risks and safeguards: the first apply changes the desktop wallpaper, but
 the previous value is saved in `backup.json` and restored by `restore` or
 uninstall; if restoring fails, uninstall stops and keeps the application and
 backup. The installer refuses to overwrite an unrelated
-`~/.local/bin/coinpaper-lite` unless `--force` is used, and does not remove the
-virtualenv unless `--remove-venv` is confirmed and all safety checks pass. The timer runs as a
+`~/.local/bin/coinpaper-lite` unless `--force` is used, and removes the
+virtualenv only when `--remove-venv` is confirmed and the post-confirmation
+recheck passes. The timer runs as a
 short user process every interval (about 0.2–1% of one core on average and
 around 170–180 MiB peak RSS during a cycle, Aurora heavier); it does not stay
 resident between runs. One image is applied to all monitors.
@@ -124,12 +495,17 @@ resident between runs. One image is applied to all monitors.
 | `init [--scene ... --width ...]` | Create or update the configuration. Without options an existing file is an error; `--force` resets unspecified options to defaults. |
 | `apply [--offline] [--json]` | Refresh the quote, render one frame, save the backup on first use and set the wallpaper. |
 | `render [--output FILE] [--offline]` | Render one PNG without touching the desktop. |
-| `restore` | Restore the wallpaper saved before the first `apply` and remove the backup. |
+| `restore [--json]` | Restore the wallpaper saved before the first `apply` and remove the backup. |
 | `status [--json]` | Show configuration, detected desktop, backup, last frame and cache files. |
 | `stats [--json]` | Summarize cycle timings, CPU, peak RSS and estimated average CPU. |
-| `units [--launcher PATH]` | Write the systemd user service and timer from the configuration. |
+| `units [--launcher PATH] [--json]` | Write the systemd user service and timer from the configuration. |
 | `settings` | Open the PySide6 settings window; changes apply manually on save. |
-| `uninstall [--keep-venv \| --remove-venv] [--purge]` | Restore the wallpaper and remove the installed application; keep the virtualenv by default (`--remove-venv` asks for confirmation, `--purge` does not remove it). |
+| `uninstall [--keep-venv \| --remove-venv] [--purge] [--no-systemctl]` | Restore the wallpaper and remove the installed application; keep the virtualenv by default (`--remove-venv` asks for confirmation with default `No`, `--purge` does not remove the virtualenv). |
+
+**Current develop only (not in the published beta.2 archive):**
+`doctor [--json] [--python PATH | --setup-venv | --venv-dir PATH]` runs
+read-only environment and installation diagnostics; see
+[Environment diagnostics](#environment-diagnostics).
 
 Cycle options can be changed in the settings window, through `init` or by
 editing `config.json`. There is no automatic rotation between scenes or
@@ -174,8 +550,12 @@ with a default of 5. `desktop` is `auto` or one of `gnome`, `cinnamon`, `mate`,
 
 Configuration lives in `$XDG_CONFIG_HOME/coinpaper-lite/config.json`, state
 and measurements in `$XDG_STATE_HOME/coinpaper-lite`, and quote caches in
-`$XDG_CACHE_HOME/coinpaper-lite`. All of them remain after removing the
-application.
+`$XDG_CACHE_HOME/coinpaper-lite`. By default, configuration, `current.png`,
+statistics and quote caches remain after removing the application. `restore`,
+and uninstall when a wallpaper backup exists, remove `backup.json` and
+`last.json` after restoring the wallpaper; if restoring fails, the backup (and
+the application during uninstall) is kept so the operation can be retried.
+The `--purge` rules are described under Uninstall and restore.
 
 An existing `backup.json` belongs to the desktop that captured it. If the
 configured adapter, or the session detected for `desktop=auto`, changes, the
@@ -202,28 +582,88 @@ the graphical session variables, set `desktop` explicitly.
 
 ## Uninstall and restore
 
+**Version note:** the localized uninstall/restore output, path-bearing
+summary, stricter backup validation, structured errors, post-confirmation
+revalidation and strict marker checks described below are part of current
+`develop`, not the published beta.2 archive.
+
 ```sh
 ~/.local/bin/coinpaper-lite restore
 ./uninstall.sh
 ```
 
 `uninstall.sh`, `python3 install.py --uninstall` and
-`~/.local/bin/coinpaper-lite uninstall` all restore the previous wallpaper when
-a backup exists, disable the timer when systemctl is available, and remove the
-installed application, link and unit files. The installer-managed virtualenv is
-kept by default and its path and size are reported; `--keep-venv` is accepted
-for compatibility. `--purge` also removes configuration, state and quote cache
-but never the virtualenv. `--remove-venv` removes it only after a warning and
-explicit confirmation, and only if it has the installer marker, a safe
-canonical absolute path without symlinks, and is not a home or system
-directory; otherwise it is kept with the reason.
+`~/.local/bin/coinpaper-lite uninstall` handle an owned timer first: it is
+stopped and disabled through `systemctl --user`. If `systemctl --user` is
+unavailable or stopping or disabling it fails, uninstall aborts with a nonzero
+status before restoring the wallpaper and before removing owned unit files,
+the application or the backup. Only an explicit `--no-systemctl` skips these
+systemd calls and lets uninstall continue without stopping the timer. If no
+owned timer exists, the systemd stop step is skipped. After the timer step,
+the previous wallpaper is restored when a backup exists, then owned unit
+files, the installed application and link are removed. In current develop the
+uninstall output and final summary are localized and list the removed items,
+the restored wallpaper backup path and the kept paths (application data,
+configuration, state/measurements, cache, virtualenv and foreign paths where
+applicable). The `restore` command is localized as well, keeps the backup when
+restoration fails, and reports the path used. Lock-busy, timer-stop, refusal
+and restore errors use localized cause, consequences, details and recommended
+action sections (including preserved paths); a corrupted wallpaper backup is
+reported separately from a desktop-environment error. GSettings and XFCE
+validate the whole backup before writing any wallpaper value; malformed keys
+are reported as a backup error rather than an unhandled exception, while
+legacy XFCE backups with numeric string `style` values remain readable. If an
+adapter fails part-way, the message does not claim wallpaper settings were
+unchanged. The
+installer-managed virtualenv is kept by default and its path and size are
+reported; `--keep-venv` is accepted for compatibility. `--purge` also removes
+the configuration, state and quote cache paths but never the virtualenv: it
+skips absent paths and symbolic links (including dangling links), unlinks a
+regular file, recursively removes a directory, and skips a directory if
+installation metadata records an absolute virtualenv path that still exists
+and equals or lies inside it. `--purge` and `--remove-venv` progress,
+skip/refusal reasons and summaries are localized; the `--remove-venv` warning
+keeps the default answer `No` (`[y/N]`). `--remove-venv` removes the virtualenv only
+after `managed_venv` is strictly boolean `true`, the marker, path, protection
+and taint checks have passed, and the user has confirmed the warning. After
+confirmation it repeats those checks and
+checks the previously loaded in-memory installation metadata (the application
+directory has already been removed): `managed_venv` must still be strictly
+boolean `true`, and the path, marker content/identity and directory identity
+must be unchanged; if anything changed, the virtualenv is kept and the reason
+is printed.
 If `coinpaper-lite` is reported as `command not found`, the application is
 usually installed but `~/.local/bin` is not in `PATH`: use
 `~/.local/bin/coinpaper-lite uninstall` or `./uninstall.sh` from the extracted
 archive. Configuration, cache and measurements stay in place unless `--purge`
-is passed. If restoring fails, the application files are kept so the backup
-is not lost. `--no-systemctl` skips systemctl calls and `--keep-venv` keeps the
-virtualenv.
+is passed. If restoring fails, the application files and backup are kept so
+recovery can be retried. `--no-systemctl` skips systemctl calls (see the timer
+rule above), and `--keep-venv` keeps the virtualenv. Uninstall and restore
+errors never recommend bypassing these protections or manually deleting
+user data. `restore --json` keeps its machine-readable JSON output.
+
+## Release and verification
+
+This is the second public beta release (0.1.0-beta.2), with bundled Coinpaper
+Core v0.1.3. Compared with beta.1, it adds the southern-hemisphere Landscape
+orientation and a localized system-clock hint; the settings window, installer
+and desktop adapters are unchanged. Beta.1 and beta.2 were verified in
+isolation. Desktop adapters have also been tested with real gsettings via the
+keyfile backend and with simulated XFCE and LXQt commands. Hardware checks were
+made on alpha.12 only in Linux Mint XFCE and MATE; earlier Lite versions were
+tested in live sessions on Linux Mint Cinnamon, Ubuntu GNOME Wayland and
+Lubuntu LXQt. On MATE the user also confirmed that the exchange label is visible
+above the bottom panel. Remaining limitations are listed in [limits and
+testing](#limits-and-testing).
+
+The current `develop` branch adds the L2 diagnostics, English/Russian
+localization, structured installer/rollback errors, and uninstall/restore
+hardening described in this README. They are not part of the published
+beta.2 archive and are covered by isolated tests; they are intended for the
+next beta archive. The bilingual privacy and security documents
+([PRIVACY.md](PRIVACY.md), [PRIVACY.ru.md](PRIVACY.ru.md),
+[SECURITY.md](SECURITY.md), [SECURITY.ru.md](SECURITY.ru.md)) are also part of
+current `develop`.
 
 ## Limits and testing
 
@@ -260,13 +700,21 @@ the manual scenarios listed in the last column.
   frames, locking, backup/restore, CLI, install and core delivery, extended
   script helpers, clock-skew hints with cache and offline recovery,
   southern-hemisphere Landscape orientation, plus the settings window offscreen
-  and the settings/apply path. Live sessions and short checks are summarized in
+  and the settings/apply path. Current develop adds isolated coverage for the
+  read-only `--check`/`doctor` diagnostics and language-independent JSON,
+  English/Russian CLI help and reports, installer/update summaries and
+  structured rollback diagnostics, and localized uninstall/restore behavior
+  including backup validation and `--remove-venv` refusals. Live sessions and short checks are summarized in
   the table above; scaling, sleep, reboot and physical-monitor scenarios were
   tested only on XFCE. Alpha.12 was not run live on Cinnamon, GNOME or LXQt,
   and beta.1 and beta.2 were not run live on any desktop; they were verified in
   isolation.
-- Requests send only the instrument, interval and time bounds to public
-  exchanges. No credentials are used. City lookup is local.
+- Quote requests are public HTTPS `GET` requests to Coinbase, Kraken or
+  Bitstamp with the selected instrument/pair and period-dependent
+  interval/step/limit parameters; Coinbase also receives Unix `start`/`end`
+  bounds. Requests include a static `User-Agent: Coinpaper-Core/0.1.3` and
+  normal HTTP/TLS metadata such as the source IP address. No credentials,
+  account data, city or coordinates are sent; city lookup is local.
 
 ## Development
 

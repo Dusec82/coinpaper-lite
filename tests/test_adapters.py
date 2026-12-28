@@ -5,13 +5,16 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from support import base_env, environ, make_schemas, tempdir
 
-from coinpaper_lite.adapters import (AdapterError, GSettingsAdapter, LxqtAdapter,
-                                     XfceAdapter, _parse_gvariant, _quote_gvariant,
-                                     adapter_for, backup_record, detect_desktop)
+from coinpaper_lite.adapters import (AdapterError, BackupError,
+                                     GSettingsAdapter, LxqtAdapter,
+                                     XfceAdapter, _parse_gvariant,
+                                     _quote_gvariant, adapter_for,
+                                     backup_record, detect_desktop)
 
 
 def gget(schema, key):
@@ -81,6 +84,79 @@ class GSettingsAdapterTest(unittest.TestCase):
             adapter.schema = "org.example.missing"
             with self.assertRaises(AdapterError):
                 adapter.capture_backup()
+
+    def test_restore_validates_whole_backup_before_writing(self):
+        adapter = GSettingsAdapter("gnome")
+        schema = "org.gnome.desktop.background"
+        cases = (
+            {
+                "schema": schema,
+                "keys": [["picture-uri", True],
+                         ["picture-uri-dark", True]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                    "picture-uri-dark": "not quoted",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [["picture-uri", True]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                    "picture-uri-dark": 5,
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [[1]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [["picture-uri", 1]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [["picture-uri"]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [["picture-uri", True, "extra"]],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": [],
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+            {
+                "schema": schema,
+                "keys": "picture-uri",
+                "values": {
+                    "picture-uri": "'file:///tmp/a.png'",
+                },
+            },
+        )
+        for state in cases:
+            with self.subTest(keys=state["keys"]):
+                with patch.object(adapter, "_set") as set_key, \
+                        patch.object(adapter, "_get") as get_key:
+                    with self.assertRaises(BackupError):
+                        adapter.restore(state)
+                set_key.assert_not_called()
+                get_key.assert_not_called()
 
 
 class XfceAdapterTest(unittest.TestCase):
@@ -239,6 +315,50 @@ for index, name in enumerate(names):
             "style_property": hdmi[:-len("last-image")] + "image-style",
             "style": None,
         })
+
+    def test_restore_accepts_legacy_string_style_value(self):
+        first = "/backdrop/screen0/monitor0/workspace0/last-image"
+        style = "/backdrop/screen0/monitor0/workspace0/image-style"
+        self.write_props({
+            first: {"type": "string", "value": "/old/a.png"},
+            style: {"type": "int", "value": 4},
+        })
+        with environ(self.env):
+            adapter = adapter_for("xfce")
+            adapter.restore({
+                "entries": [{
+                    "property": first,
+                    "value": "/old/a.png",
+                    "style_property": style,
+                    "style": "4",
+                }],
+            })
+        restored = self.props()
+        self.assertEqual(restored[first]["value"], "/old/a.png")
+        self.assertEqual(restored[style], {"type": "int", "value": 4})
+
+    def test_restore_rejects_invalid_style_before_any_write(self):
+        first = "/backdrop/screen0/monitor0/workspace0/last-image"
+        style = "/backdrop/screen0/monitor0/workspace0/image-style"
+        for invalid in ("bad", "4x", True, 4.5, [], {}):
+            with self.subTest(style=invalid):
+                adapter = XfceAdapter()
+                state = {
+                    "entries": [{
+                        "property": first,
+                        "value": "/old/a.png",
+                        "style_property": style,
+                        "style": invalid,
+                    }],
+                }
+                with patch.object(adapter, "_properties") as properties, \
+                        patch.object(adapter, "_set") as set_key, \
+                        patch.object(adapter, "_get") as get_key:
+                    with self.assertRaises(BackupError):
+                        adapter.restore(state)
+                properties.assert_not_called()
+                set_key.assert_not_called()
+                get_key.assert_not_called()
 
     def test_hotplug_tracks_and_removes_new_monitor(self):
         first = "/backdrop/screen0/monitoreDP-1/workspace0/last-image"

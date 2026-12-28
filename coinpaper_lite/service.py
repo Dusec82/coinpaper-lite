@@ -26,6 +26,18 @@ class ServiceError(RuntimeError):
     pass
 
 
+class BackupError(ServiceError):
+    """The saved wallpaper backup is damaged or unreadable."""
+
+
+class NoBackupError(ServiceError):
+    """No saved wallpaper backup exists to restore."""
+
+
+class OperationBusy(ServiceError):
+    """Another apply/restore/uninstall operation holds the lock."""
+
+
 def _core_modules():
     core = str(CORE)
     if core not in sys.path:
@@ -70,7 +82,8 @@ def operation_lock(paths):
         try:
             fcntl.flock(lock_stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ServiceError("another apply is running; retry later") from None
+            raise OperationBusy(
+                "another apply is running; retry later") from None
         yield
     finally:
         try:
@@ -89,13 +102,16 @@ def _read_json(path):
 
 
 def read_backup(paths):
-    data = _read_json(backup_path(paths))
+    try:
+        data = _read_json(backup_path(paths))
+    except ServiceError as error:
+        raise BackupError(str(error)) from error
     if data is None:
         return None
     if (not isinstance(data, dict) or data.get("version") != 1
             or data.get("desktop") not in ("gnome", "cinnamon", "mate", "xfce", "lxqt")
             or not isinstance(data.get("state"), dict)):
-        raise ServiceError(
+        raise BackupError(
             "wallpaper backup is invalid: " + str(backup_path(paths)))
     return data
 
@@ -431,7 +447,7 @@ def restore_locked(paths, *, env=None):
     env = os.environ if env is None else env
     backup = read_backup(paths)
     if backup is None:
-        raise ServiceError("no previous wallpaper backup found")
+        raise NoBackupError("no previous wallpaper backup found")
     adapter = adapter_for(backup["desktop"], env)
     adapter.restore(backup["state"])
     backup_path(paths).unlink(missing_ok=True)

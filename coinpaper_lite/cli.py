@@ -6,13 +6,13 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .adapters import AdapterError
+from .adapters import AdapterError, BackupError as AdapterBackupError
 from .config import (ASSETS, DEFAULTS, DESKTOPS, LANGUAGES, PERIODS, SCENES,
                      ConfigError, Paths, encode, load, save)
 from .render import RenderError
-from .service import (ServiceError, apply_cycle, backup_path, render_preview,
-                      restore, stats_summary, status)
-from .settings import SettingsError, launcher_path, normalize_settings
+from .service import (BackupError as ServiceBackupError, NoBackupError,
+                      OperationBusy, ServiceError, apply_cycle, backup_path,
+                      render_preview, restore, stats_summary, status)
 
 
 def _paths(env=None):
@@ -24,6 +24,7 @@ def _print_json(value):
 
 
 def command_init(args):
+    from .settings import normalize_settings
     paths = _paths()
     fields = ("scene", "symbol", "period", "city", "width", "height", "desktop", "language")
     provided = any(getattr(args, field) is not None for field in fields) or args.interval is not None
@@ -80,12 +81,71 @@ def command_render(args):
 
 
 def command_restore(args):
-    paths = _paths()
-    record = restore(paths)
+    from . import i18n, installer
+    import shlex
+    env = os.environ
+    lang = i18n.resolve_cli_language(env)
+    paths = _paths(env)
+    backup_file = backup_path(paths)
+    try:
+        record = restore(paths, env=env)
+    except (ServiceError, AdapterError) as error:
+        backup_corrupt = isinstance(
+            error, (ServiceBackupError, AdapterBackupError))
+        details = [
+            i18n.tr(
+                lang, "install.error.detail.error",
+                error=str(error)),
+            i18n.tr(
+                lang, "restore.error.detail.backup",
+                path=shlex.quote(str(backup_file))),
+        ]
+        if isinstance(error, OperationBusy):
+            cause_key = "uninstall.error.cause.lock_busy"
+            cause_params = {}
+            consequence_key = (
+                "restore.error.consequence.no_backup")
+            action_key = "restore.error.action.wait_lock"
+            command = i18n.tr(
+                lang, "restore.error.command.retry")
+        elif isinstance(error, NoBackupError):
+            cause_key = "restore.error.cause.no_backup"
+            cause_params = {}
+            consequence_key = (
+                "restore.error.consequence.no_backup")
+            action_key = "restore.error.action.no_backup"
+            command = None
+        elif backup_corrupt:
+            cause_key = "restore.error.cause.backup_corrupt"
+            cause_params = {
+                "path": shlex.quote(str(backup_file)),
+            }
+            consequence_key = (
+                "restore.error.consequence.kept")
+            action_key = "restore.error.action.fix_backup"
+            command = i18n.tr(
+                lang, "restore.error.command.retry")
+        else:
+            cause_key = "restore.error.cause.desktop"
+            cause_params = {}
+            consequence_key = (
+                "restore.error.consequence.kept")
+            action_key = "restore.error.action.fix_desktop"
+            command = i18n.tr(
+                lang, "restore.error.command.retry")
+        raise installer._failure(
+            env, lang,
+            cause_key=cause_key, cause_params=cause_params,
+            consequence_key=consequence_key,
+            details=details, action_key=action_key,
+            command=command) from error
     if args.json:
         _print_json(record)
     else:
-        print("Restored previous wallpaper via " + record["desktop"])
+        print(i18n.tr(
+            lang, "restore.progress.success",
+            desktop=installer._desktop_display(record["desktop"]),
+            backup=shlex.quote(str(backup_file))))
     return 0
 
 
@@ -140,6 +200,7 @@ def command_stats(args):
 
 
 def command_units(args):
+    from .settings import launcher_path
     from .units import write_units
     paths = _paths()
     config = load(paths)
@@ -156,6 +217,28 @@ def command_units(args):
     return 0
 
 
+def command_doctor(args):
+    from . import diagnostics, i18n
+    env = os.environ
+    paths = _paths(env)
+    config = None
+    try:
+        config = load(paths)
+    except (ConfigError, OSError):
+        config = None
+    report = diagnostics.run_checks(
+        env, paths, python=args.python,
+        setup_venv_requested=args.setup_venv,
+        venv_dir=args.venv_dir, config=config, installed=True)
+    if args.json:
+        print(report.to_json())
+    else:
+        lang = i18n.resolve_language(config, env)
+        diagnostics.render_report(
+            report, lang=lang, output=print, context="doctor")
+    return report.exit_code
+
+
 def command_uninstall(args):
     from .installer import InstallError, uninstall
     try:
@@ -168,6 +251,7 @@ def command_uninstall(args):
 
 
 def command_settings(args):
+    from .settings import SettingsError
     try:
         from .gui import run_settings
         return run_settings()
@@ -178,82 +262,182 @@ def command_settings(args):
             + str(error)) from None
 
 
-def build_parser():
-    parser = argparse.ArgumentParser(prog="coinpaper-lite", description=__doc__)
-    parser.add_argument("--version", action="version", version="coinpaper-lite " + __version__)
-    sub = parser.add_subparsers(dest="command", required=True)
+def build_parser(lang=None):
+    from . import i18n
+    lang = lang or i18n.resolve_cli_language()
+    text = lambda key: i18n.tr(lang, key)
+    parser = i18n.LocalizedArgumentParser(
+        prog="coinpaper-lite",
+        description=text("cli.description"),
+        lang=lang)
+    parser.add_argument(
+        "--version", action="version",
+        version="coinpaper-lite " + __version__,
+        help=text("cli.option.version"))
+    sub = parser.add_subparsers(
+        dest="command", required=True,
+        metavar=text("cli.argparse.command_metavar"))
 
-    init = sub.add_parser("init", help="create or update a configuration file")
-    init.add_argument("--scene", choices=SCENES)
-    init.add_argument("--symbol", choices=ASSETS)
-    init.add_argument("--period", choices=PERIODS)
-    init.add_argument("--city")
-    init.add_argument("--width", type=int)
-    init.add_argument("--height", type=int)
-    init.add_argument("--interval", type=int, metavar="MINUTES")
-    init.add_argument("--desktop", choices=DESKTOPS)
-    init.add_argument("--language", choices=LANGUAGES)
-    init.add_argument("--force", action="store_true")
+    init = sub.add_parser(
+        "init", help=text("cli.command.init.help"),
+        description=text("cli.command.init.help"))
+    init.add_argument(
+        "--scene", choices=SCENES, metavar="SCENE",
+        help=text("cli.init.scene"))
+    init.add_argument(
+        "--symbol", choices=ASSETS, metavar="SYMBOL",
+        help=text("cli.init.symbol"))
+    init.add_argument(
+        "--period", choices=PERIODS, metavar="PERIOD",
+        help=text("cli.init.period"))
+    init.add_argument("--city", help=text("cli.init.city"))
+    init.add_argument(
+        "--width", type=int, help=text("cli.init.width"))
+    init.add_argument(
+        "--height", type=int, help=text("cli.init.height"))
+    init.add_argument(
+        "--interval", type=int, metavar="MINUTES",
+        help=text("cli.init.interval"))
+    init.add_argument(
+        "--desktop", choices=DESKTOPS, metavar="DESKTOP",
+        help=text("cli.init.desktop"))
+    init.add_argument(
+        "--language", choices=LANGUAGES, metavar="LANGUAGE",
+        help=text("cli.init.language"))
+    init.add_argument(
+        "--force", action="store_true",
+        help=text("cli.init.force"))
     init.set_defaults(handler=command_init)
 
-    apply = sub.add_parser("apply", help="refresh the quote, render and set wallpaper")
-    apply.add_argument("--offline", action="store_true", help="use only the local cache")
-    apply.add_argument("--json", action="store_true")
+    apply = sub.add_parser(
+        "apply", help=text("cli.command.apply.help"),
+        description=text("cli.command.apply.help"))
+    apply.add_argument(
+        "--offline", action="store_true",
+        help=text("cli.option.offline"))
+    apply.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
     apply.set_defaults(handler=command_apply)
 
-    render = sub.add_parser("render", help="render one PNG without changing wallpaper")
-    render.add_argument("--output", help="output PNG path")
-    render.add_argument("--offline", action="store_true", help="use only the local cache")
-    render.add_argument("--json", action="store_true")
+    render = sub.add_parser(
+        "render", help=text("cli.command.render.help"),
+        description=text("cli.command.render.help"))
+    render.add_argument("--output", help=text("cli.option.output"))
+    render.add_argument(
+        "--offline", action="store_true",
+        help=text("cli.option.offline"))
+    render.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
     render.set_defaults(handler=command_render)
 
-    restore_cmd = sub.add_parser("restore", help="restore the wallpaper saved before apply")
-    restore_cmd.add_argument("--json", action="store_true")
+    restore_cmd = sub.add_parser(
+        "restore", help=text("cli.command.restore.help"),
+        description=text("cli.command.restore.help"))
+    restore_cmd.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
     restore_cmd.set_defaults(handler=command_restore)
 
-    status_cmd = sub.add_parser("status", help="show configuration, backup and last run")
-    status_cmd.add_argument("--json", action="store_true")
+    status_cmd = sub.add_parser(
+        "status", help=text("cli.command.status.help"),
+        description=text("cli.command.status.help"))
+    status_cmd.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
     status_cmd.set_defaults(handler=command_status)
 
-    stats_cmd = sub.add_parser("stats", help="summarize render and CPU measurements")
-    stats_cmd.add_argument("--json", action="store_true")
-    stats_cmd.add_argument("--interval", type=int, metavar="MINUTES")
+    stats_cmd = sub.add_parser(
+        "stats", help=text("cli.command.stats.help"),
+        description=text("cli.command.stats.help"))
+    stats_cmd.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
+    stats_cmd.add_argument(
+        "--interval", type=int, metavar="MINUTES",
+        help=text("cli.option.interval"))
     stats_cmd.set_defaults(handler=command_stats)
 
-    units_cmd = sub.add_parser("units", help="write systemd user service and timer files")
-    units_cmd.add_argument("--launcher", help="path recorded in ExecStart")
-    units_cmd.add_argument("--json", action="store_true")
+    units_cmd = sub.add_parser(
+        "units", help=text("cli.command.units.help"),
+        description=text("cli.command.units.help"))
+    units_cmd.add_argument(
+        "--launcher", help=text("cli.option.launcher"))
+    units_cmd.add_argument(
+        "--json", action="store_true",
+        help=text("cli.option.json"))
     units_cmd.set_defaults(handler=command_units)
 
+    doctor_cmd = sub.add_parser(
+        "doctor", help=text("cli.command.doctor.help"),
+        description=text("cli.command.doctor.help"))
+    doctor_cmd.add_argument(
+        "--json", action="store_true",
+        help=text("cli.doctor.json"))
+    doctor_cmd.add_argument(
+        "--python", metavar="PATH",
+        help=text("cli.doctor.python"))
+    doctor_cmd.add_argument(
+        "--setup-venv", action="store_true",
+        help=text("cli.doctor.setup_venv"))
+    doctor_cmd.add_argument(
+        "--venv-dir", metavar="PATH",
+        help=text("cli.doctor.venv_dir"))
+    doctor_cmd.set_defaults(handler=command_doctor)
+
     uninstall_cmd = sub.add_parser(
-        "uninstall", help="restore the wallpaper and remove the installed application")
-    uninstall_cmd.add_argument("--keep-venv", action="store_true",
-                               help="keep the installer-managed virtualenv (default)")
-    uninstall_cmd.add_argument("--remove-venv", action="store_true",
-                               help="ask for confirmation and remove the installer-managed virtualenv")
-    uninstall_cmd.add_argument("--purge", action="store_true",
-                               help="also remove config, measurements and quote cache "
-                                    "(does not remove the virtualenv)")
-    uninstall_cmd.add_argument("--no-systemctl", action="store_true",
-                               help="skip systemctl calls")
+        "uninstall", help=text("cli.command.uninstall.help"),
+        description=text("cli.command.uninstall.help"))
+    uninstall_cmd.add_argument(
+        "--keep-venv", action="store_true",
+        help=text("cli.option.keep_venv"))
+    uninstall_cmd.add_argument(
+        "--remove-venv", action="store_true",
+        help=text("cli.option.remove_venv"))
+    uninstall_cmd.add_argument(
+        "--purge", action="store_true",
+        help=text("cli.option.purge"))
+    uninstall_cmd.add_argument(
+        "--no-systemctl", action="store_true",
+        help=text("cli.option.no_systemctl"))
     uninstall_cmd.set_defaults(handler=command_uninstall)
 
-    settings_cmd = sub.add_parser("settings", help="open the settings window")
+    settings_cmd = sub.add_parser(
+        "settings", help=text("cli.command.settings.help"),
+        description=text("cli.command.settings.help"))
     settings_cmd.set_defaults(handler=command_settings)
     return parser
 
 
 def main(argv=None):
-    parser = build_parser()
+    from . import i18n
+    env = os.environ
+    lang = i18n.resolve_cli_language(env)
+    parser = build_parser(lang)
     args = parser.parse_args(argv)
     try:
         return args.handler(args)
-    except (ConfigError, ServiceError, AdapterError, RenderError, SettingsError,
+    except (ConfigError, ServiceError, AdapterError, RenderError,
             OSError) as error:
-        print("coinpaper-lite: error: " + str(error), file=sys.stderr)
+        lines = getattr(error, "lines", None)
+        if lines:
+            print("coinpaper-lite: error: " + lines[0],
+                  file=sys.stderr)
+            for line in lines[1:]:
+                print(line, file=sys.stderr)
+        else:
+            print("coinpaper-lite: error: " + str(error),
+                  file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
+    except Exception as error:
+        if (type(error).__name__ == "SettingsError"
+                and type(error).__module__ == "coinpaper_lite.settings"):
+            print("coinpaper-lite: error: " + str(error), file=sys.stderr)
+            return 1
+        raise
 
 
 if __name__ == "__main__":
