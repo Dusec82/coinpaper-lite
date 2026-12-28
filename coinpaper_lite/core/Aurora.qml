@@ -165,104 +165,6 @@ Item {
     readonly property var curve: Market.smooth(samples)
     readonly property real fadeY: plotTop + depth + height*.14
     readonly property real baselineY: curve.length ? curve[0].y : plotTop
-    readonly property real fillRamp: width*.05
-    readonly property real dpr: Math.max(0.01,Screen.devicePixelRatio)
-    readonly property real leftOuter: Math.round(margin*dpr)/dpr
-    readonly property real leftCut: Math.round((margin+fillRamp)*dpr)/dpr
-    readonly property real rightCut: Math.round((width-margin-fillRamp)*dpr)/dpr
-    readonly property real rightOuter: Math.round((width-margin)*dpr)/dpr
-    readonly property var fillSlices: computeFillSlices()
-    // Quantized only while the trend tone is animating; exact accent once settled.
-    readonly property color edgeAccent: tone === targetTone ? accent
-        : Qt.rgba(Math.round(accent.r*31)/31, Math.round(accent.g*31)/31, Math.round(accent.b*31)/31, accent.a)
-    // One forward pass over the sorted curve for all three fill slices.
-    function computeFillSlices() {
-        const pts = curve, n = pts.length
-        const a0 = leftOuter, a1 = leftCut, a2 = rightCut, a3 = rightOuter
-        if (n < 2 || a0 >= a1 || a1 >= a2 || a2 >= a3) return {left: [], mid: [], right: []}
-        let i = 0
-        while (i < n && pts[i].x <= a0) i++
-        const s0 = i
-        while (i < n && pts[i].x < a1) i++
-        const s1 = i
-        while (i < n && pts[i].x <= a2) i++
-        const s2 = i
-        while (i < n && pts[i].x < a3) i++
-        const s3 = i
-        function yb(k, x) {
-            if (k <= 0) return pts[0].y
-            if (k >= n) return pts[n-1].y
-            const a = pts[k-1], b = pts[k]
-            return b.x - a.x > 1e-6 ? a.y + (b.y-a.y)*(x-a.x)/(b.x-a.x) : b.y
-        }
-        const L = [Qt.point(a0, yb(s0, a0))]
-        for (let k = s0; k < s1; k++) if (pts[k].x > a0 && pts[k].x < a1) L.push(pts[k])
-        L.push(Qt.point(a1, yb(s1, a1)))
-        const M = [Qt.point(a1, yb(s1, a1))]
-        for (let k = s1; k < s2; k++) if (pts[k].x > a1 && pts[k].x < a2) M.push(pts[k])
-        M.push(Qt.point(a2, yb(s2, a2)))
-        const R = [Qt.point(a2, yb(s2, a2))]
-        for (let k = s2; k < s3; k++) if (pts[k].x > a2 && pts[k].x < a3) R.push(pts[k])
-        R.push(Qt.point(a3, yb(s3, a3)))
-        return {left: L, mid: M, right: R}
-    }
-    // Edge fade keeps full-height Canvas items (texture atlas behavior unchanged) but
-    // clears and masks only the polygon's vertical band and skips full-surface reset.
-    component EdgeFade: Canvas {
-        required property bool leftEdge
-        readonly property real startX: leftEdge ? view.leftOuter : view.rightCut
-        readonly property real endX: leftEdge ? view.leftCut : view.rightOuter
-        x: startX
-        width: endX-startX
-        height: view.height
-        property var slice: leftEdge ? view.fillSlices.left : view.fillSlices.right
-        property color accent: view.edgeAccent
-        property real prevBandTop: 0
-        property real prevBandBot: 0
-        onSliceChanged: requestPaint()
-        onAccentChanged: requestPaint()
-        onXChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        Component.onCompleted: requestPaint()
-        onPaint: {
-            const c = getContext("2d")
-            const pts = slice
-            if (pts.length < 2 || width <= 0 || height <= 0) return
-            let minY = pts[0].y
-            for (let i = 1; i < pts.length; i++) if (pts[i].y < minY) minY = pts[i].y
-            const bandTop = Math.max(0, Math.min(height, Math.floor(minY) - 1))
-            const bandBot = Math.max(0, Math.min(height, Math.ceil(view.fadeY) + 1))
-            const clearTop = Math.min(bandTop, prevBandTop)
-            const clearBot = Math.max(bandBot, prevBandBot)
-            c.save()
-            c.globalCompositeOperation = "source-over"
-            c.globalAlpha = 1
-            if (clearBot > clearTop) c.clearRect(0, clearTop, width, clearBot - clearTop)
-            c.translate(-x, 0)
-            c.beginPath()
-            c.moveTo(pts[0].x, pts[0].y)
-            for (let i=1; i<pts.length; i++) c.lineTo(pts[i].x, pts[i].y)
-            c.lineTo(pts[pts.length-1].x, view.fadeY)
-            c.lineTo(pts[0].x, view.fadeY)
-            c.closePath()
-            const g = c.createLinearGradient(0, view.plotTop, 0, view.fadeY)
-            g.addColorStop(0, Qt.alpha(accent, .21))
-            g.addColorStop(.52, Qt.alpha(accent, .103))
-            g.addColorStop(1, Qt.alpha(accent, 0))
-            c.fillStyle = g
-            c.fill()
-            c.globalCompositeOperation = "destination-in"
-            const hg = c.createLinearGradient(leftEdge ? x : x+width, 0, leftEdge ? x+width : x, 0)
-            hg.addColorStop(0, "rgba(0,0,0,0)")
-            hg.addColorStop(1, "rgba(0,0,0,1)")
-            c.fillStyle = hg
-            c.fillRect(x, bandTop, width, Math.max(0, bandBot - bandTop))
-            c.restore()
-            prevBandTop = bandTop
-            prevBandBot = bandBot
-        }
-    }
     Shape {
         id: area
         anchors.fill: parent
@@ -277,11 +179,8 @@ Item {
                 GradientStop { position: 1; color: Qt.alpha(view.accent,0) }
             }
             PathPolyline {
-                path: {
-                    const x0 = view.leftCut, x1 = view.rightCut
-                    return view.fillSlices.mid.concat([Qt.point(x1, view.fadeY),
-                                                      Qt.point(x0, view.fadeY)])
-                }
+                path: view.curve.concat([Qt.point(view.width-view.margin,view.fadeY),
+                                         Qt.point(view.margin,view.fadeY)])
             }
         }
         ShapePath {
@@ -294,8 +193,6 @@ Item {
             PathLine { x: view.width-view.margin; y: view.baselineY }
         }
     }
-    EdgeFade { leftEdge: true }
-    EdgeFade { leftEdge: false }
     Shape {
         id: trace
         z: 1
