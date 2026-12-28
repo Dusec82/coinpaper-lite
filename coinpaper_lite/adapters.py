@@ -15,6 +15,10 @@ class AdapterError(RuntimeError):
     pass
 
 
+class BackupError(AdapterError):
+    """The saved wallpaper backup is damaged or structurally invalid."""
+
+
 def _run(command, *, check=True):
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=20)
@@ -59,6 +63,16 @@ def _parse_gvariant(raw):
         out.append(escapes.get(body[i + 1], body[i + 1]))
         i += 2
     return "".join(out)
+
+
+def _int_like(value):
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, str):
+        return re.fullmatch(r"-?\d+", value) is not None
+    return False
 
 
 def detect_desktop(env=None):
@@ -132,18 +146,43 @@ class GSettingsAdapter:
 
     def restore(self, state):
         if state.get("schema") != self.schema:
-            raise AdapterError("backup schema does not match " + self.schema)
+            raise BackupError("backup schema does not match " + self.schema)
         values = state.get("values")
         if not isinstance(values, dict) or not values:
-            raise AdapterError("backup has no saved wallpaper values")
+            raise BackupError("backup has no saved wallpaper values")
         keys = state.get("keys")
-        if not isinstance(keys, list):
+        if keys is None:
             keys = [[key, is_uri] for key, is_uri, _ in self.definition]
-        for key, _ in keys:
-            if key not in values:
-                raise AdapterError("backup is missing value for " + key)
-            self._set(key, values[key])
-            if _parse_gvariant(self._get(key)) != _parse_gvariant(values[key]):
+        if not isinstance(keys, list) or not keys:
+            raise BackupError("backup has no valid wallpaper keys")
+        validated_values = {}
+        for value_key, saved_value in values.items():
+            if not isinstance(value_key, str) or not value_key:
+                raise BackupError("backup has invalid wallpaper value key")
+            if not isinstance(saved_value, str):
+                raise BackupError(
+                    "backup has invalid value for " + value_key)
+            try:
+                validated_values[value_key] = _parse_gvariant(saved_value)
+            except AdapterError as error:
+                raise BackupError(str(error)) from error
+        validated = []
+        for entry in keys:
+            if (not isinstance(entry, (list, tuple))
+                    or len(entry) != 2
+                    or not isinstance(entry[0], str)
+                    or not entry[0]
+                    or not isinstance(entry[1], bool)):
+                raise BackupError("backup has invalid wallpaper key entry")
+            key = entry[0]
+            if key not in validated_values:
+                raise BackupError("backup is missing value for " + key)
+            saved_value = values[key]
+            expected = validated_values[key]
+            validated.append((key, saved_value, expected))
+        for key, saved_value, expected in validated:
+            self._set(key, saved_value)
+            if _parse_gvariant(self._get(key)) != expected:
                 raise AdapterError(f"gsettings did not restore {key}")
 
 
@@ -276,7 +315,17 @@ class XfceAdapter:
     def restore(self, state):
         entries = state.get("entries")
         if not isinstance(entries, list) or not entries:
-            raise AdapterError("backup has no XFCE backdrop values")
+            raise BackupError("backup has no XFCE backdrop values")
+        for entry in entries:
+            if (not isinstance(entry, dict)
+                    or not isinstance(entry.get("property"), str)
+                    or not entry.get("property")
+                    or not isinstance(entry.get("style_property"), str)
+                    or not entry.get("style_property")
+                    or not isinstance(entry.get("value"), (str, type(None)))
+                    or (entry.get("style") is not None
+                        and not _int_like(entry.get("style")))):
+                raise BackupError("backup has invalid XFCE backdrop values")
         current = set(self._properties())
         for entry in entries:
             prop = entry["property"]
@@ -434,19 +483,19 @@ class LxqtAdapter:
         keys = state.get("wallpaper_keys")
         if keys is not None:
             if not isinstance(keys, list):
-                raise AdapterError("backup has invalid LXQt wallpaper keys")
+                raise BackupError("backup has invalid LXQt wallpaper keys")
             result = []
             seen = set()
             for item in keys:
                 if (not isinstance(item, dict)
                         or not isinstance(item.get("key"), str)
                         or not isinstance(item.get("value"), str)):
-                    raise AdapterError("backup has invalid LXQt wallpaper key")
+                    raise BackupError("backup has invalid LXQt wallpaper key")
                 key = item["key"].strip()
                 value = item["value"]
                 if (not key or not key.lower().startswith(self.WALLPAPER_PREFIX)
                         or "=" in key or any(char in key + value for char in "\r\n")):
-                    raise AdapterError("backup has invalid LXQt wallpaper key")
+                    raise BackupError("backup has invalid LXQt wallpaper key")
                 lower = key.lower()
                 if lower in seen:
                     continue
@@ -456,11 +505,11 @@ class LxqtAdapter:
         if state.get("exists"):
             content = state.get("content")
             if not isinstance(content, str):
-                raise AdapterError("backup has no LXQt settings content")
+                raise BackupError("backup has no LXQt settings content")
             try:
                 text = base64.b64decode(content).decode("utf-8")
             except (ValueError, binascii.Error, UnicodeDecodeError) as error:
-                raise AdapterError(
+                raise BackupError(
                     "backup has invalid LXQt settings content: " + str(error)) from None
             return self._wallpaper_key_fields(text)
         # Old backups of an initially absent settings.conf stored only the
@@ -560,7 +609,7 @@ class LxqtAdapter:
 
     def restore(self, state):
         if not isinstance(state, dict):
-            raise AdapterError("backup has no LXQt wallpaper state")
+            raise BackupError("backup has no LXQt wallpaper state")
         original_exists = bool(state.get("exists"))
         desired_keys = self._backup_wallpaper_keys(state)
         original_link = bool(state.get("symlink", False))

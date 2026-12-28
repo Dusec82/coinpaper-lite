@@ -1,3 +1,91 @@
+# Coinpaper Lite 0.1.0-beta.3 — changes since 0.1.0-beta.2
+
+## Release
+
+- Third public beta release of Coinpaper Lite.
+- Application version raised to 0.1.0-beta.3.
+
+## Core
+
+- Bundled Coinpaper Core updated to stable v0.1.4
+  (`7f70f7ca2f2eff127184b3fa1e3044efad4b2bd8`); the exact revision is recorded
+  in `core.lock` and `coinpaper_lite/core/origin.json`. The 27-file core
+  manifest is unchanged.
+- Core 0.1.4 updates the rendered scenes: Aurora edge fade and latest-price
+  halo, Blueprint high/low label spacing, Terminal price scale and
+  current-price highlight, Landscape Sun/Moon lighting with varied stars,
+  earthshine and a time-of-day beacon, and immediate target-color snap when a
+  chart is paused.
+- Core quote requests use `User-Agent: Coinpaper-Core/0.1.4`; Lite needs no
+  adapter or API changes for the update.
+
+## Diagnostics
+
+- Added read-only pre-install `./install.sh --check` and installed-copy
+  `coinpaper-lite doctor` diagnostics, with human-readable EN/RU reports and a
+  stable language-independent `--json` report.
+- Checks cover OS, x86-64-v2 CPU features, Python and standard-library modules,
+  PySide6 and offscreen Qt/OpenGL, disk space and permissions, desktop
+  tools/schema and resolution, configuration, user systemd/timer and PATH;
+  `doctor` also checks the installed package, metadata, interpreter and
+  managed virtualenv.
+- Statuses, exit code (1 only when a required check fails), verdict priority,
+  root-cause grouping and localization rules are described in README.
+
+## Localization and installer/update
+
+- Added English/Russian localization for CLI help and argument errors,
+  diagnostics, installer/update summaries and progress, first apply and timer
+  handling, `--units-only`, structured install/rollback errors and
+  uninstall/restore messages; a valid configured `language` wins over locale.
+  Routine success output of `init`, `apply`, `render`, `status` and `stats`
+  remains English.
+- Added a unified installation/update summary with installation type,
+  application and configuration paths, systemd units, desktop launcher, PATH
+  hint, wallpaper/timer states, result and copyable shell-quoted commands.
+- First-apply `subprocess.TimeoutExpired`/`OSError` keeps the application
+  installed, continues timer setup, prints a retry command and returns a
+  nonzero status; `--no-systemctl` takes priority over `--enable`; manual-apply
+  guidance is shown for `--enable --no-systemctl` without `--apply`;
+  `--units-only` reports possible partial unit updates and the retry command.
+- Structured installation/update/rollback errors report cause, consequences,
+  technical details and recommended action; successful and incomplete rollback
+  are distinguished, with affected paths, preserved backup/previous-package
+  paths and partial virtualenvs; recommendations do not bypass protections or
+  advise deleting user files.
+
+## Uninstall and restore
+
+- Localized uninstall/restore output and final summary report removed,
+  restored and kept paths, including localized `--purge` and `--remove-venv`
+  messages and refusal reasons; the `--remove-venv` confirmation defaults to
+  `No`.
+- GSettings validates the whole backup before writing any value, malformed
+  backup `keys` raise `BackupError` instead of `ValueError`, and XFCE keeps
+  compatibility with legacy numeric-string `style` values while rejecting
+  invalid values.
+- Corrupted wallpaper backups are distinguished from desktop-environment
+  errors, and partial adapter failures do not claim wallpaper settings were
+  unchanged. Existing ownership, symlink, lock and managed-virtualenv
+  protections remain in place.
+
+## Documentation and tests
+
+- Added bilingual `PRIVACY.md`/`PRIVACY.ru.md` and
+  `SECURITY.md`/`SECURITY.ru.md`; both are included in the release archive
+  together with the READMEs, CHANGELOGs, installer and bundled Core.
+- README.md and README.ru.md document Core v0.1.4, the diagnostics,
+  localization, installer/update and uninstall/restore behavior, and the
+  beta.2 archive boundary.
+- Added isolated regression tests for diagnostics, localization, installer and
+  update summaries, structured errors and rollback, uninstall/restore, backup
+  validation and archive packaging.
+- The beta.3 candidate passed 356 isolated tests and all 15 checks for
+  the update from beta.2 on Linux Mint MATE. On XFCE, the tester confirmed
+  wallpaper restoration after uninstall. The automated check stopped at
+  the removed timer unit before verifying the restored settings and retained
+  files.
+
 # Coinpaper Lite 0.1.0-beta.2 — changes since 0.1.0-beta.1
 
 ## Release

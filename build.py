@@ -17,6 +17,10 @@ def package_files():
     yield ROOT / "LICENSE", "LICENSE"
     yield ROOT / "README.md", "README.md"
     yield ROOT / "README.ru.md", "README.ru.md"
+    yield ROOT / "PRIVACY.md", "PRIVACY.md"
+    yield ROOT / "PRIVACY.ru.md", "PRIVACY.ru.md"
+    yield ROOT / "SECURITY.md", "SECURITY.md"
+    yield ROOT / "SECURITY.ru.md", "SECURITY.ru.md"
     yield ROOT / "CHANGELOG.md", "CHANGELOG.md"
     yield ROOT / "CHANGELOG.ru.md", "CHANGELOG.ru.md"
     yield ROOT / "install.py", "install.py"
@@ -47,7 +51,9 @@ def build():
         if name.startswith("/") or ".." in Path(name).parts:
             raise ValueError("unsafe archive path: " + name)
         entries.append((name, path.read_bytes()))
-    expected = {"LICENSE", "README.md", "README.ru.md", "install.py",
+    expected = {"LICENSE", "README.md", "README.ru.md",
+                "PRIVACY.md", "PRIVACY.ru.md",
+                "SECURITY.md", "SECURITY.ru.md", "install.py",
                 "install.sh", "uninstall.sh", "coinpaper-lite",
                 "coinpaper_lite/__init__.py", "coinpaper_lite/wallpaper.qml"}
     expected.update("coinpaper_lite/core/" + name for name in files + ["origin.json"])
