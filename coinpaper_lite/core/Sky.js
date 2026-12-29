@@ -79,7 +79,45 @@ function diffuse(c,x,y,r,tint,alpha) {
     c.fillStyle=g
     c.fillRect(x-r,y-r,2*r,2*r)
 }
-function cloud(c,x,y,w,h,opacity,seed) {
+function cloudPath(c,puffs,w,h,k) {
+    for (const [f,l,r,b] of puffs) {
+        const yy=-l+k*.086, xx=f+.013*k
+        c.moveTo((xx+r)*w,yy*h)
+        c.ellipse((xx-r)*w,(yy-b)*h,r*2*w,b*2*h)
+    }
+    c.moveTo(1.05*w,-.155*h)
+    c.ellipse(0,-.52*h,1.05*w,.73*h)
+}
+function cloudInteraction(c,puffs,w,h,opacity,moon) {
+    if (!moon) return
+    const x=moon.x-moon.cloudX, y=moon.y-moon.cloudY
+    const reach=moon.r*2.8
+    if (x<-reach || x>1.1*w+reach || y<-1.8*h-reach || y>.3*h+reach) return
+    c.save()
+    c.globalAlpha=1
+    c.beginPath()
+    for (let k=0;k<4;k++) {
+        for (const [f,l,r,b] of puffs) {
+            const yy=-l+k*.086, xx=f+.013*k
+            const left=(xx-r)*w, top=(yy-b)*h, rx=r*w, ry=b*h
+            const cx=left+rx, cy=top+ry
+            const dx=Math.max(0,Math.abs(x-cx)-rx)
+            const dy=Math.max(0,Math.abs(y-cy)-ry)
+            if (dx*dx+dy*dy>reach*reach) continue
+            c.moveTo((xx+r)*w,yy*h)
+            c.ellipse(left,top,rx*2,ry*2)
+        }
+    }
+    const shade=c.createRadialGradient(x,y,0,x,y,reach)
+    const a=.26*opacity*moon.strength
+    shade.addColorStop(0,Qt.alpha(moon.tint,a))
+    shade.addColorStop(.38,Qt.alpha(moon.tint,a*.9))
+    shade.addColorStop(1,Qt.alpha(moon.tint,0))
+    c.fillStyle=shade
+    c.fill()
+    c.restore()
+}
+function cloud(c,x,y,w,h,opacity,seed,moon) {
     // Scale the geometry rather than the canvas transform. Large anisotropic
     // transforms make Qt rasterize these overlapping ellipses very slowly.
     c.save()
@@ -98,14 +136,13 @@ function cloud(c,x,y,w,h,opacity,seed) {
         g.addColorStop(1,Qt.alpha("#e7f2ef",.015))
         c.fillStyle=g
         c.beginPath()
-        for (const [f,l,r,b] of puffs) {
-            const yy=-l+k*.086, xx=f+.013*k
-            c.moveTo((xx+r)*w,yy*h)
-            c.ellipse((xx-r)*w,(yy-b)*h,r*2*w,b*2*h)
-        }
-        c.moveTo(1.05*w,-.155*h)
-        c.ellipse(0,-.52*h,1.05*w,.73*h)
+        cloudPath(c,puffs,w,h,k)
         c.fill()
+    }
+    if (moon) {
+        moon.cloudX=x
+        moon.cloudY=y
+        cloudInteraction(c,puffs,w,h,opacity,moon)
     }
     c.restore()
 }
@@ -211,11 +248,17 @@ function draw(c,w,h,u,clock,colors) {
         c.fill()
     }
     c.globalAlpha=.12+.88*clock.day
-    cloud(c,.52*w,.225*h,.35*w,.046*h,.32,17)
-    cloud(c,.81*w,.185*h,.32*w,.073*h,.43,23)
-    cloud(c,.29*w,.31*h,.25*w,.026*h,.26,7)
-    cloud(c,-.12*w,.377*h,.4*w,.061*h,.38,16)
-    cloud(c,.64*w,.38*h,.276*w,.023*h,.19,11)
-    cloud(c,.885*w,.36*h,.18*w,.024*h,.16,15)
+    const m=clock.moon
+    const lunar=m && m.visible && m.fraction>=.001 && clock.light<1 ? {
+        x:m.x*w,y:m.y*h,r:u*.019,
+        strength:m.visible*(1-clock.light),
+        tint:m.y<.34 ? Colors.mix(colors[0],colors[1],m.y/.34) : colors[1]
+    } : null
+    cloud(c,.52*w,.225*h,.35*w,.046*h,.32,17,lunar)
+    cloud(c,.81*w,.185*h,.32*w,.073*h,.43,23,lunar)
+    cloud(c,.29*w,.31*h,.25*w,.026*h,.26,7,lunar)
+    cloud(c,-.12*w,.377*h,.4*w,.061*h,.38,16,lunar)
+    cloud(c,.64*w,.38*h,.276*w,.023*h,.19,11,lunar)
+    cloud(c,.885*w,.36*h,.18*w,.024*h,.16,15,lunar)
     c.restore()
 }
