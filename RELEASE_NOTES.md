@@ -1,27 +1,29 @@
-# Coinpaper Lite 0.1.0-beta.4 — fourth public beta release
+# Coinpaper Lite 0.1.0-beta.5 — fifth public beta release
 
 Coinpaper Lite is a periodic static wallpaper updater for GNOME, XFCE, Cinnamon,
 MATE and LXQt. A systemd user timer fetches Coinbase data (with Kraken and
-Bitstamp fallbacks), renders one frame with the bundled Coinpaper Core v0.1.5
+Bitstamp fallbacks), renders one frame with the bundled Coinpaper Core v0.1.6
 and replaces the desktop wallpaper. Scenes, assets, ranges, city, size, desktop
 and interval are changed manually in the PySide6 settings window or from the
 CLI; there is no automatic scene rotation.
 
-This is the fourth public beta release. It bundles Coinpaper Core v0.1.5 and
-adds no new Lite features: the release carries the Aurora crisp-edge fix from
-Core 0.1.5 and keeps the beta.3 diagnostics, localization, installer/update and
-uninstall/restore behavior. The previously published 0.1.0-beta.3 archive
-remains unchanged and bundles Core v0.1.4.
+This is the fifth public beta release. It bundles Coinpaper Core v0.1.6 and
+adds no new Lite features: the release carries the moonlit Landscape update
+from Core 0.1.6 and keeps the beta.4 diagnostics, localization, installer/update
+and uninstall/restore behavior. The previously published 0.1.0-beta.4 archive
+remains unchanged and bundles Core v0.1.5.
 
 ## What is included
 
 - Five scenes: Aurora, Landscape, Zen, Terminal and Blueprint; assets BTC, ETH
   and SOL; ranges 1H, 24H, 7D and 30D.
-- Coinpaper Core v0.1.5 scene update: the Aurora chart fill uses a single shape
-  with crisp edges on both sides, removing the vertical seam observed at 175%
-  scaling while keeping the latest-price halo. The other four scenes, shader
-  binaries and public interfaces are unchanged from Core 0.1.4; quote requests
-  use `User-Agent: Coinpaper-Core/0.1.5`.
+- Coinpaper Core v0.1.6 scene update: night Landscape scenes show moonlit rock
+  faces standing out against distant slopes and mist, twilight contrast that
+  follows the balance of sunlight and moonlight, and clouds that gently dim the
+  covered part of the Moon. Only `Landscape.js`, `Sky.js` and the HTTP client
+  version in `scripts/quotes.py` change in the runtime; shader binaries,
+  public interfaces and the 27-file manifest are unchanged from Core 0.1.5,
+  and quote requests use `User-Agent: Coinpaper-Core/0.1.6`.
 - A Russian/English PySide6 settings window and a desktop menu launcher. No
   process stays resident between timer runs.
 - Installation into the user account without `sudo`: an optional user
@@ -67,15 +69,30 @@ remains unchanged and bundles Core v0.1.4.
 
 ## Verification
 
-The beta.4 candidate passed 356 isolated tests. In an isolated GNOME gsettings
+The beta.5 candidate passed 356 isolated tests. In an isolated GNOME gsettings
 simulation with substituted systemctl/xrandr commands, seeded offline quote
-caches and software Qt, clean installation of beta.4, update from the published
-beta.3 archive preserving configuration, wallpaper backup and quote cache, and
-uninstall with exact wallpaper restore all passed. Live desktop checks for
-beta.4 have not been performed yet.
+caches and software Qt, clean installation of beta.5, update from the published
+beta.4 archive preserving configuration, wallpaper backup and quote cache, and
+uninstall with exact wallpaper restore all passed.
+
+Static Landscape frames were rendered offscreen in software Qt with bundled
+Core 0.1.6 at fixed winter-night, full-moon, twilight-moon and day-control
+times. All four frames activated the Landscape scene and produced valid,
+non-empty static images. Compared with Core 0.1.5 at the same settings, the
+night and twilight frames changed in the expected moonlit terrain and cloud
+areas, while the day-control frame had zero changed pixels.
+
+Live desktop checks for beta.5 have not been performed yet. The Core 0.1.6
+Landscape changes were visually confirmed on physical hardware during Core
+acceptance and used in other Coinpaper editions; that does not replace a Lite
+live desktop check.
 
 ### Earlier versions
 
+- **Beta.4, isolation only.** Published with Core 0.1.5; verified in isolation
+  with clean install, update from beta.3 preserving settings, wallpaper backup
+  and quote cache, and uninstall with wallpaper restore. It was not checked on
+  a physical desktop.
 - **Linux Mint MATE, one monitor (beta.3).** Updating from beta.2 to beta.3
   passed all 15 checks. Settings, the wallpaper backup and the managed virtual
   environment were preserved; diagnostics and offline refresh passed. Uninstall
@@ -101,9 +118,8 @@ beta.4 have not been performed yet.
   (alpha.2–alpha.6), Ubuntu 26.10 GNOME Wayland 3072×1728 (alpha.5 → alpha.6)
   and Lubuntu 26.04.1 LTS LXQt X11 (alpha.9).
 - Beta.1 and beta.2 in isolation: clean install, update preserving settings,
-  cache and backup, and uninstall with wallpaper restore. Beta.2 and beta.3
-  archives were also verified against their pinned Core revisions with
-  `delivery.py`.
+  cache and backup, and uninstall with wallpaper restore. Earlier archives were
+  also verified against their pinned Core revisions with `delivery.py`.
 
 The full environment table and remaining limitations are in
 [README.md](README.md) and [README.ru.md](README.ru.md).
@@ -120,11 +136,11 @@ The full environment table and remaining limitations are in
   automatic refreshes.
 - Network access for the PySide6 download when no suitable Python/PySide6 is
   present, and for live quote requests. Cached quotes are used offline.
-- No separate core installation is needed; Coinpaper Core v0.1.5 is bundled.
+- No separate core installation is needed; Coinpaper Core v0.1.6 is bundled.
 
 ## Installation
 
-1. Download `coinpaper-lite-0.1.0-beta.4.zip` and `SHA256SUMS`; verify
+1. Download `coinpaper-lite-0.1.0-beta.5.zip` and `SHA256SUMS`; verify
    `sha256sum -c SHA256SUMS`.
 2. Extract the archive into a fresh directory.
 3. Optionally run `./install.sh --check` from the extracted directory for a
@@ -136,7 +152,7 @@ The full environment table and remaining limitations are in
    `~/.local/bin/coinpaper-lite settings`. After installation,
    `~/.local/bin/coinpaper-lite doctor` checks the installed copy.
 
-To update from 0.1.0-beta.3 or an earlier version, extract the new archive and
+To update from 0.1.0-beta.4 or an earlier version, extract the new archive and
 run `./install.sh` again; configuration, the saved wallpaper backup, quote
 cache and the virtualenv are preserved.
 
@@ -152,10 +168,10 @@ are removed. Configuration, measurements and the virtualenv remain unless
   monitors; per-monitor scenes are not included.
 - Scenes, assets, ranges, city and interval are changed manually; there is no
   automatic rotation.
-- Beta.4 has been verified in isolation only; live desktop checks for beta.4
-  have not been performed yet. Beta.3 desktop checks covered Linux Mint XFCE
-  and MATE with one monitor. Cinnamon, GNOME and LXQt results apply to earlier
-  versions.
+- Beta.5 has been verified in isolation only; live desktop checks for beta.5
+  have not been performed yet. Beta.4 was also verified in isolation only.
+  Beta.3 desktop checks covered Linux Mint XFCE and MATE with one monitor.
+  Cinnamon, GNOME and LXQt results apply to earlier versions.
 - Clock-skew behavior was tested in isolation, not with a live system-clock
   shift; the southern-hemisphere Landscape orientation was checked offscreen,
   not on a physical desktop. Scaling, sleep, reboot, multi-monitor and the full
@@ -163,7 +179,8 @@ are removed. Configuration, measurements and the virtualenv remain unless
   the tester accepted the default No at the `--remove-venv` prompt.
   Confirmed deletion of the virtual environment was tested only in isolation.
 - Performance figures in README were measured with the earlier Core v0.1.3
-  bundle and have not been re-measured for Core v0.1.4 or Core v0.1.5.
+  bundle and have not been re-measured for Core v0.1.4, Core v0.1.5 or
+  Core v0.1.6.
 - An existing wallpaper backup belongs to the desktop that created it. Restore
   the wallpaper in the original desktop session before switching desktops.
 - Quote requests are public HTTPS `GET` requests with an empty body to
@@ -171,9 +188,9 @@ are removed. Configuration, measurements and the virtualenv remain unless
   granularity in seconds and Unix `start`/`end` bounds; Kraken receives the
   pair and candle interval in minutes; Bitstamp receives the pair, step in
   seconds and candle count. All requests include
-  `User-Agent: Coinpaper-Core/0.1.5` and normal HTTP/TLS metadata such as the
+  `User-Agent: Coinpaper-Core/0.1.6` and normal HTTP/TLS metadata such as the
   source IP address and standard headers. API keys, cookies, account names,
   device identifiers, city names, coordinates, configuration files and usage
   statistics are not sent; city lookup is local. See
   [PRIVACY.md](PRIVACY.md) for the complete endpoint table.
-- The bundled Core is pinned to v0.1.5.
+- The bundled Core is pinned to v0.1.6.

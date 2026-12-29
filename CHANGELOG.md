@@ -1,3 +1,38 @@
+# Coinpaper Lite 0.1.0-beta.5 — changes since 0.1.0-beta.4
+
+## Release
+
+- Fifth public beta release of Coinpaper Lite.
+- Application version raised to 0.1.0-beta.5.
+- No new Lite features are added in this release.
+
+## Core
+
+- Bundled Coinpaper Core updated to stable v0.1.6
+  (`155ed0278b6289bfc83183378c2a1c4f5e9f75db`); the exact revision is recorded
+  in `core.lock` and `coinpaper_lite/core/origin.json`. The 27-file core
+  manifest is unchanged.
+- Core 0.1.6 improves night scenes in Landscape: moonlit rock faces stand out
+  against distant slopes and mist, twilight contrast follows the balance of
+  sunlight and moonlight, and clouds gently dim the covered part of the Moon.
+  Only `Landscape.js`, `Sky.js` and the HTTP client version in
+  `scripts/quotes.py` change in the runtime; shader binaries and public
+  interfaces are unchanged from Core 0.1.5.
+- Core quote requests use `User-Agent: Coinpaper-Core/0.1.6`; Lite needs no
+  adapter or API changes for the update.
+
+## Documentation and tests
+
+- README.md and README.ru.md document Core v0.1.6, the beta.4 archive boundary,
+  the static Landscape render check and the revised verification history.
+- Updated the installed-version test assertion to 0.1.0-beta.5 while preserving
+  the historical beta.2 fixtures.
+- The beta.5 candidate passed the full isolated test suite, isolated checks of
+  clean install, update from the published beta.4 archive preserving settings,
+  wallpaper backup and quote cache, and uninstall with exact wallpaper restore,
+  plus a static Landscape render check with bundled Core 0.1.6. Live desktop
+  checks for beta.5 have not been performed yet.
+
 # Coinpaper Lite 0.1.0-beta.4 — changes since 0.1.0-beta.3
 
 ## Release

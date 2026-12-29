@@ -1,6 +1,6 @@
-# Coinpaper Lite · 0.1.0-beta.4
+# Coinpaper Lite · 0.1.0-beta.5
 
-[Русский](README.ru.md) · [Changes since beta.3](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
+[Русский](README.ru.md) · [Changes since beta.4](CHANGELOG.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Bundled core](coinpaper_lite/core/origin.json) · [Credits](coinpaper_lite/core/ORIGIN.md)
 
 Periodic static wallpapers for GNOME, XFCE, Cinnamon, MATE and LXQt. A user
 timer renders one frame with the shared Coinpaper Core scenes and replaces the
@@ -12,18 +12,18 @@ Before installing, check the [requirements](#requirements) below.
 Local data flows and the security model are described in
 [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
 
-## Quick start (beta.4)
+## Quick start (beta.5)
 
-The quick start below applies to the `0.1.0-beta.4` archive. The previously
-published `0.1.0-beta.3` archive remains available with Core v0.1.4 and does
-not include the beta.4 Core update; see
-[Beta.4 changes and beta.3 history](#beta4-changes-and-beta3-history).
+The quick start below applies to the `0.1.0-beta.5` archive. The previously
+published `0.1.0-beta.4` archive remains available with Core v0.1.5 and does
+not include the beta.5 Core update; see
+[Beta.5 changes and beta.4 history](#beta5-changes-and-beta4-history).
 
-Download `coinpaper-lite-0.1.0-beta.4.zip` and `SHA256SUMS` from the
-[v0.1.0-beta.4 release](https://github.com/Dusec82/coinpaper-lite/releases/tag/v0.1.0-beta.4)
+Download `coinpaper-lite-0.1.0-beta.5.zip` and `SHA256SUMS` from the
+[v0.1.0-beta.5 release](https://github.com/Dusec82/coinpaper-lite/releases/tag/v0.1.0-beta.5)
 (direct links:
-[coinpaper-lite-0.1.0-beta.4.zip](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.4/coinpaper-lite-0.1.0-beta.4.zip),
-[SHA256SUMS](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.4/SHA256SUMS)).
+[coinpaper-lite-0.1.0-beta.5.zip](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.5/coinpaper-lite-0.1.0-beta.5.zip),
+[SHA256SUMS](https://github.com/Dusec82/coinpaper-lite/releases/download/v0.1.0-beta.5/SHA256SUMS)).
 Put both files in one directory, for example `~/Downloads`, and verify the
 archive **before extracting it**:
 
@@ -32,12 +32,12 @@ cd ~/Downloads
 sha256sum -c SHA256SUMS
 ```
 
-The check must print `coinpaper-lite-0.1.0-beta.4.zip: OK`. Then extract the
+The check must print `coinpaper-lite-0.1.0-beta.5.zip: OK`. Then extract the
 archive and run the installer as your desktop user:
 
 ```sh
 install_dir="$(mktemp -d "$HOME/coinpaper-lite.XXXXXX")" &&
-unzip -q coinpaper-lite-0.1.0-beta.4.zip -d "$install_dir" &&
+unzip -q coinpaper-lite-0.1.0-beta.5.zip -d "$install_dir" &&
 cd "$install_dir" &&
 ./install.sh
 ```
@@ -57,21 +57,23 @@ Open **Coinpaper Lite Settings** from the application menu or run
 `~/.local/bin/coinpaper-lite settings` (use the full path if `~/.local/bin` is
 not in `PATH`).
 
-## Beta.4 changes and beta.3 history
+## Beta.5 changes and beta.4 history
 
-Beta.4 (`0.1.0-beta.4`) bundles Coinpaper Core v0.1.5
-(`b0f9228a10c15879c3fe5f92e7ddf21a30913277`) and adds no new Lite features.
+Beta.5 (`0.1.0-beta.5`) bundles Coinpaper Core v0.1.6
+(`155ed0278b6289bfc83183378c2a1c4f5e9f75db`) and adds no new Lite features.
 The diagnostics, localization, installer/update and uninstall/restore behavior
-documented below is carried forward from beta.3. The previously published
-`0.1.0-beta.3` archive remains unchanged with Core v0.1.4.
+documented below is carried forward from beta.4. The previously published
+`0.1.0-beta.4` archive remains unchanged with Core v0.1.5.
 
-Beta.4 includes:
+Beta.5 includes:
 
-- bundled Coinpaper Core v0.1.5 with the unchanged 27-file manifest: the Aurora
-  chart fill uses a single shape with crisp edges on both sides, removing the
-  vertical seam observed at 175% scaling while keeping the latest-price halo;
-  the other four scenes, shader binaries and public interfaces are unchanged
-  from Core 0.1.4, and quote requests use `User-Agent: Coinpaper-Core/0.1.5`;
+- bundled Coinpaper Core v0.1.6 with the unchanged 27-file manifest: night
+  Landscape scenes have brighter moonlit rock faces against distant slopes and
+  mist, twilight contrast that follows the balance of sunlight and moonlight,
+  and clouds that gently dim the covered part of the Moon; only `Landscape.js`,
+  `Sky.js` and the HTTP client version in `scripts/quotes.py` change in the
+  runtime, while shader binaries and public interfaces are unchanged from Core
+  0.1.5, and quote requests use `User-Agent: Coinpaper-Core/0.1.6`;
 - no new Lite features or adapter/API changes; existing diagnostics,
   localization, installer/update and uninstall/restore behavior is retained.
 
@@ -96,7 +98,7 @@ combine them only when you want to remove both saved data and the managed
 virtualenv.
 
 The optional pre-install check `./install.sh --check` and the `doctor` command
-are included in beta.4; see
+are included in beta.5; see
 [Installation and update details](#installation-and-update-details) and
 [Environment diagnostics](#environment-diagnostics).
 
@@ -161,11 +163,11 @@ uninstall proceed without stopping the timer.
   `python3-venv` (or the distribution's equivalent); with the default options,
   if the current Python already provides PySide6 6.12.1, no virtualenv is
   created.
-- No separate core installation is needed; the pinned Core v0.1.5 is bundled.
+- No separate core installation is needed; the pinned Core v0.1.6 is bundled.
 
 ## Environment diagnostics
 
-Beta.4 provides two read-only diagnostic commands:
+Beta.5 provides two read-only diagnostic commands:
 
 - `./install.sh --check` (equivalent to `python3 install.py --check`) is the
   optional pre-install check. It checks
@@ -279,7 +281,7 @@ structured values. For example:
 ## Installation and update details
 
 **Optional pre-install diagnostics before installation.** From the extracted
-beta.4 archive, before running the installer you can run:
+beta.5 archive, before running the installer you can run:
 
 ```sh
 ./install.sh --check
@@ -288,13 +290,13 @@ beta.4 archive, before running the installer you can run:
 This check is read-only and does not install files or change configuration,
 units or wallpaper. Add `--json` for machine-readable output and
 `--python PATH`, `--setup-venv` or `--venv-dir PATH` to inspect a planned
-Python/virtualenv without creating it. The beta.3 and beta.4 archives include
-this flag; the earlier beta.2 archive does not. See
+Python/virtualenv without creating it. The beta.3, beta.4 and beta.5 archives
+include this flag; the earlier beta.2 archive does not. See
 [Environment diagnostics](#environment-diagnostics) for statuses, exit codes
 and JSON interpretation.
 
 **Installation and update command:** extract the archive (the download links
-above point to `coinpaper-lite-0.1.0-beta.4.zip`) and run as your desktop user:
+above point to `coinpaper-lite-0.1.0-beta.5.zip`) and run as your desktop user:
 
 ```sh
 ./install.sh
@@ -373,8 +375,8 @@ desktop user.
 
 **Version note:** the localized installer/uninstaller messages, structured
 errors, detailed uninstall summary, stricter wallpaper-backup validation and
-the managed-virtualenv checks described below are included in beta.3 and
-beta.4; the earlier beta.2 archive does not include them. See
+the managed-virtualenv checks described below are included in beta.3, beta.4
+and beta.5; the earlier beta.2 archive does not include them. See
 [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md) for data flows, local
 storage, trust boundaries and limitations.
 
@@ -445,9 +447,9 @@ virtualenv only when `--remove-venv` is confirmed and the post-confirmation
 recheck passes. The timer runs as a
 short user process every interval (about 0.2–1% of one core on average and
 around 170–180 MiB peak RSS during a cycle, Aurora heavier; measured with the
-earlier Core v0.1.3 bundle and not re-measured for beta.3/Core v0.1.4 or
-beta.4/Core v0.1.5); it does not stay resident between runs. One image is
-applied to all monitors.
+earlier Core v0.1.3 bundle and not re-measured for beta.3/Core v0.1.4,
+beta.4/Core v0.1.5 or beta.5/Core v0.1.6); it does not stay resident between
+runs. One image is applied to all monitors.
 
 ## Commands
 
@@ -541,8 +543,8 @@ the graphical session variables, set `desktop` explicitly.
 
 **Version note:** the localized uninstall/restore output, path-bearing
 summary, stricter backup validation, structured errors, post-confirmation
-revalidation and strict marker checks described below are included in beta.3
-and beta.4; the earlier beta.2 archive does not include them.
+revalidation and strict marker checks described below are included in beta.3,
+beta.4 and beta.5; the earlier beta.2 archive does not include them.
 
 ```sh
 ~/.local/bin/coinpaper-lite restore
@@ -601,25 +603,28 @@ user data. `restore --json` keeps its machine-readable JSON output.
 
 ## Release and verification
 
-This is the fourth public beta release (0.1.0-beta.4), with bundled Coinpaper
-Core v0.1.5 (`b0f9228a10c15879c3fe5f92e7ddf21a30913277`). Compared with beta.3,
-it updates the bundled Core to v0.1.5 (Aurora crisp fill edges, removing the
-175% seam while retaining the latest-price halo) and adds no new Lite features.
-Beta.4 has been verified in isolation; live desktop hardware checks for beta.4
-have not been performed yet. Beta.3 was checked on Linux Mint with one active
-monitor. See [Limits and testing](#limits-and-testing) for the results and the
-scope of the desktop checks.
+This is the fifth public beta release (0.1.0-beta.5), with bundled Coinpaper
+Core v0.1.6 (`155ed0278b6289bfc83183378c2a1c4f5e9f75db`). Compared with beta.4,
+it updates the bundled Core to v0.1.6 (moonlit Landscape terrain, twilight
+contrast and clouds dimming the covered Moon) and adds no new Lite features.
+Beta.5 has been verified in isolation, including a static Landscape render
+check; live desktop hardware checks for beta.5 have not been performed yet.
+Beta.3 was checked on Linux Mint with one active monitor. See
+[Limits and testing](#limits-and-testing) for the results and the scope of the
+desktop checks.
 
 ## Limits and testing
 
-The beta.4 candidate was verified in isolation, including a clean install, an
-update from the published beta.3 archive preserving settings, wallpaper backup
-and quote cache, and uninstall with exact wallpaper restore. Live desktop
-checks for beta.4 have not been performed yet. The beta.3 candidate was tested
-on Linux Mint with one active monitor; the final beta.3 ZIP differs from the
-hardware-tested candidate only in the English and Russian README and CHANGELOG
-files. The short checks did not cover sleep, reboot, scaling or multiple
-monitors. Cinnamon, GNOME and LXQt results below come from earlier versions.
+The beta.5 candidate was verified in isolation, including a clean install, an
+update from the published beta.4 archive preserving settings, wallpaper backup
+and quote cache, uninstall with exact wallpaper restore, and a static
+Landscape render check with bundled Core 0.1.6. Live desktop checks for beta.5
+have not been performed yet; beta.4 was also verified in isolation only. The
+beta.3 candidate was tested on Linux Mint with one active monitor; the final
+beta.3 ZIP differs from the hardware-tested candidate only in the English and
+Russian README and CHANGELOG files. The short checks did not cover sleep,
+reboot, scaling or multiple monitors. Cinnamon, GNOME and LXQt results below
+come from earlier versions.
 
 | Environment | Lite versions | Verified live scenarios | Remaining limits |
 |---|---|---|---|
@@ -637,8 +642,8 @@ monitors. Cinnamon, GNOME and LXQt results below come from earlier versions.
   stale after 15 minutes. A failed render keeps the previous wallpaper file.
 - The application was measured on the development laptop with cached synthetic
   quotes in fresh processes using the earlier Core v0.1.3 bundle; these figures
-  have not been re-measured for beta.3/Core v0.1.4 or beta.4/Core v0.1.5.
-  A 1280×720 Landscape
+  have not been re-measured for beta.3/Core v0.1.4, beta.4/Core v0.1.5 or
+  beta.5/Core v0.1.6. A 1280×720 Landscape
   cycle averaged 0.99 s wall
   clock, 0.76 s CPU including interpreter startup and 166 MiB peak RSS; at a
   5-minute interval that is about 0.25% of one logical core. At 1920×1080
@@ -657,18 +662,21 @@ monitors. Cinnamon, GNOME and LXQt results below come from earlier versions.
   English/Russian CLI help and reports, installer/update summaries and
   structured rollback diagnostics, and localized uninstall/restore behavior
   including backup validation and `--remove-venv` refusals; Core delivery
-  checks cover Core v0.1.5. Beta.4 adds isolated install, update from the
+  checks cover Core v0.1.6. Beta.4 added isolated install, update from the
   published beta.3 archive preserving settings, wallpaper backup and quote
-  cache, and uninstall checks. Beta.1 was tested in isolation. Beta.2 was also
-  installed on MATE as the starting point for the beta.3 update. The earlier
-  multi-monitor, sleep and reboot checks were performed on XFCE.
+  cache, and uninstall checks. Beta.5 adds isolated install, update from the
+  published beta.4 archive preserving settings, wallpaper backup and quote
+  cache, uninstall checks, and a static Landscape render check. Beta.1 was
+  tested in isolation. Beta.2 was also installed on MATE as the starting point
+  for the beta.3 update. The earlier multi-monitor, sleep and reboot checks
+  were performed on XFCE.
 - Quote requests are public HTTPS `GET` requests with an empty body to
   Coinbase, Kraken or Bitstamp. Coinbase receives the selected symbol
   (`BTC`, `ETH` or `SOL`), granularity in seconds and Unix `start`/`end`
   bounds; Kraken receives the pair (`XBTUSD`/`ETHUSD`/`SOLUSD`) and candle
   interval in minutes; Bitstamp receives the pair
   (`btcusd`/`ethusd`/`solusd`), step in seconds and candle count. All requests
-  include the static `User-Agent: Coinpaper-Core/0.1.5` header and normal
+  include the static `User-Agent: Coinpaper-Core/0.1.6` header and normal
   HTTP/TLS metadata such as the source IP address and standard protocol
   headers. No API keys, cookies, account names, device identifiers, city
   names, coordinates, configuration files or usage statistics are sent; city
@@ -697,7 +705,7 @@ the sandbox for the Core delivery tests.
 Portable hardware-check kits are built with `python3 -B build-alpha12-kits.py`
 after the final alpha.12 archive exists. They remain historical check materials
 for the preserved alpha.12 archives and are not rebuilt for beta.1, beta.2,
-beta.3 or beta.4.
+beta.3, beta.4 or beta.5.
 
 The XFCE kit `dist/Coinpaper-Lite-XFCE-alpha12-Test.zip` is intended for the
 short Linux Mint XFCE check and contains:

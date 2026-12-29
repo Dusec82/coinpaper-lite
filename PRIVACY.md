@@ -1,7 +1,7 @@
 # Coinpaper Lite — Privacy
 
-This document describes the data flow of Coinpaper Lite `0.1.0-beta.4` with
-its bundled Coinpaper Core v0.1.5. It covers the installed application, not the
+This document describes the data flow of Coinpaper Lite `0.1.0-beta.5` with
+its bundled Coinpaper Core v0.1.6. It covers the installed application, not the
 development scripts or GitHub Actions workflows in the source repository.
 
 ## Summary
@@ -29,7 +29,7 @@ Coinpaper Core requests public market data over HTTPS:
 | Bitstamp | `https://www.bitstamp.net/api/v2/ohlc/{pair}/?step={SECONDS}&limit={COUNT}` | pair (`btcusd`, `ethusd` or `solusd`), step in seconds and candle count |
 
 The requests are HTTP `GET` requests with an empty body. They include the
-static `User-Agent: Coinpaper-Core/0.1.5` header and normal HTTP/TLS metadata
+static `User-Agent: Coinpaper-Core/0.1.6` header and normal HTTP/TLS metadata
 such as the source IP address and standard protocol headers. No API keys,
 cookies, account names, device identifiers, city names, coordinates,
 configuration files or usage statistics are sent. `urlopen` uses the system
