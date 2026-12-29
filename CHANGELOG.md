@@ -1,3 +1,36 @@
+# Coinpaper Lite 0.1.0-beta.4 — changes since 0.1.0-beta.3
+
+## Release
+
+- Fourth public beta release of Coinpaper Lite.
+- Application version raised to 0.1.0-beta.4.
+- No new Lite features are added in this release.
+
+## Core
+
+- Bundled Coinpaper Core updated to stable v0.1.5
+  (`b0f9228a10c15879c3fe5f92e7ddf21a30913277`); the exact revision is recorded
+  in `core.lock` and `coinpaper_lite/core/origin.json`. The 27-file core
+  manifest is unchanged.
+- Core 0.1.5 restores crisp edges on both sides of the Aurora chart fill with a
+  single shape, removing the vertical seam observed at 175% scaling while
+  keeping the latest-price halo. The other four scenes, shader binaries and
+  public interfaces are unchanged from Core 0.1.4.
+- Core quote requests use `User-Agent: Coinpaper-Core/0.1.5`; Lite needs no
+  adapter or API changes for the update.
+
+## Documentation and tests
+
+- README.md and README.ru.md document Core v0.1.5, the beta.3 archive boundary
+  and the revised verification history.
+- Updated the installed-version test assertion to 0.1.0-beta.4 while preserving
+  the historical beta.2 fixtures; stabilized CLI locale comparisons by fixing
+  reported disk-space values.
+- The beta.4 candidate passed the full isolated test suite and isolated checks
+  of clean install, update from beta.3 preserving settings, wallpaper backup
+  and quote cache, and uninstall with wallpaper restore. Live desktop checks
+  for beta.4 have not been performed yet.
+
 # Coinpaper Lite 0.1.0-beta.3 — changes since 0.1.0-beta.2
 
 ## Release
