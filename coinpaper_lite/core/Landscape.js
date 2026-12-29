@@ -128,19 +128,30 @@ function lightDirection(clock) {
                  moonOn ? mx.toFixed(4) : "0", moonOn ? my.toFixed(4) : "0"].join(":")
     return {sunX: sx, sunY: sy, moonX: mx, moonY: my, sunOn: sunOn, moonOn: moonOn, key: key}
 }
+function moonTerrainColors(colors,clock,change,season) {
+    if (!clock.moonlight) return colors
+    const darkClock=Object.assign({},clock,{moonlight:0})
+    const dark=Seasons.tint(Sky.palette(darkClock,palette(change),change),season,darkClock)
+    const out=colors.slice()
+    const keep=[1,1,.55,.50,1,.60,1,1]
+    for (const i of [2,3,5]) out[i]=Colors.mix(dark[i],colors[i],keep[i])
+    return out
+}
+
 function lighting(clock,change,season) {
     const colors=Seasons.tint(Sky.palette(clock,palette(change),change),season,clock)
     const snow=season ? season.frost : 0
     const silver=Colors.mix("#3c5774","#acc9e7",clock.moonlight || 0)
     const powder=Colors.mix(silver,Colors.mix("#ffddbc","#eef7ff",clock.day),clock.light)
-    return {clock,colors,season,snow,powder,dir:lightDirection(clock)}
+    const terrainColors=moonTerrainColors(colors,clock,change,season)
+    return {clock,colors,terrainColors,season,snow,powder,dir:lightDirection(clock)}
 }
 
 function background(c,v,terrain,light,sy) {
     const w=v.width,h=v.height,u=v.u,sx=w-v.edge
-    const {clock,colors}=light
+    const {clock}=light, colors=light.terrainColors
     const [,,haze,fog,,far]=colors
-    Sky.draw(c,w,h,u,clock,colors)
+    Sky.draw(c,w,h,u,clock,light.colors)
     // Distant ridges fall away around the endpoint.
     for (let j=0;j<3;j++) {
         const tint=Colors.mix(haze,far,.33+.1*clock.day+j*.23)
@@ -194,7 +205,7 @@ function fillRimBand(c, pts, nx, ny, hw, style) {
 }
 
 function market(c,v,pts,light,terrain) {
-    const {clock,colors}=light
+    const {clock}=light, colors=light.terrainColors
     const [,,,fog,sun,far,rock,ink]=colors
     const w=v.width,h=v.height,u=v.u
     const end=pts[pts.length-1],sx=end.x,sy=end.y
@@ -267,7 +278,9 @@ function market(c,v,pts,light,terrain) {
         sumE += energy
     }
     const meanE = energies.length ? sumE/energies.length : 0
-    const litAmp = .13, shdAmp = .24, scoreScale = 1.15
+    // At twilight the first quantized moonlight step must not boost sunlit facets.
+    const detail = moonWeight > 0 ? (1-clock.light)*moonWeight/(sunStrength+moonWeight) : 0
+    const litAmp = .13+.02*detail, shdAmp = .24+.06*detail, scoreScale = 1.15+.20*detail
     for (let i=1;i<pts.length;i++) {
         const a=pts[i-1],b=pts[i]
         const t = Math.max(0, Math.min(1, .5 + (energies[i-1]-meanE)*scoreScale))
@@ -327,7 +340,7 @@ function market(c,v,pts,light,terrain) {
 
 function foreground(c,v,terrain,light) {
     const {clock,colors}=light
-    const [,,,fog,,,rock,ink]=colors
+    const fog=light.terrainColors[3], rock=colors[6], ink=colors[7]
     const w=v.width,h=v.height,u=v.u,sx=w-v.edge
     // A veil of mist separates the tree lines from the market ridge.
     const mist=c.createLinearGradient(0,h*.57,0,h*.9)
