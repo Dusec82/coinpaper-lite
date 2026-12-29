@@ -1,6 +1,6 @@
 # Coinpaper Lite — Privacy
 
-This document describes the data flow of Coinpaper Lite `0.1.0-beta.5` with
+This document describes the data flow of Coinpaper Lite `0.1.0` with
 its bundled Coinpaper Core v0.1.6. It covers the installed application, not the
 development scripts or GitHub Actions workflows in the source repository.
 

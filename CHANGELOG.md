@@ -1,3 +1,35 @@
+# Coinpaper Lite 0.1.0 — changes since 0.1.0-beta.5
+
+## Release
+
+- First stable Coinpaper Lite 0.1.0 release.
+- Application version raised to 0.1.0.
+- No new features are added in this release. The bundled Coinpaper Core remains
+  v0.1.6 (`155ed0278b6289bfc83183378c2a1c4f5e9f75db`) with the unchanged
+  27-file manifest, shader binaries, public interfaces and
+  `User-Agent: Coinpaper-Core/0.1.6`.
+
+## Documentation and verification
+
+- README.md and README.ru.md document the stable 0.1.0 archive, the beta.5
+  archive boundary, the honest compatibility matrix by desktop and the
+  remaining verification limits.
+- RELEASE_NOTES.md/RELEASE_NOTES.ru.md, PRIVACY.md/PRIVACY.ru.md and
+  SECURITY.md/SECURITY.ru.md are updated for Lite 0.1.0 and Core v0.1.6.
+  SECURITY documents the enabled GitHub Private Vulnerability Reporting
+  channel; no response-time commitment or support SLA is stated.
+- Updated the installed-version test expectation to 0.1.0 while preserving
+  historical beta.2 fixtures.
+- The 0.1.0 candidate passed the full isolated test suite and isolated checks
+  of clean install, update from the published beta.5 archive preserving
+  settings, wallpaper backup, quote cache and managed virtualenv, and
+  uninstall with exact wallpaper restore. The static Landscape check with
+  bundled Core 0.1.6 was repeated for the stable candidate.
+- A separate internal Linux Mint XFCE X11 hardware-check kit for the final
+  candidate is prepared from the corrected L3.3 stand; it is not part of the
+  installation archive or public history. Its live execution has not yet been
+  performed.
+
 # Coinpaper Lite 0.1.0-beta.5 — changes since 0.1.0-beta.4
 
 ## Release
