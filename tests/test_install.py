@@ -110,7 +110,23 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(link.resolve(), launcher.resolve())
         version = self.run_installed("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("coinpaper-lite 0.1.0", version.stdout)
+        expected_version = "coinpaper-lite 0.1.0\n"
+        self.assertEqual(version.stdout, expected_version)
+        # A beta.5 build must not satisfy the exact stable version check.
+        init_path = self.data_dir / "coinpaper_lite/__init__.py"
+        original_init = init_path.read_text(encoding="utf-8")
+        self.assertIn('__version__ = "0.1.0"', original_init)
+        try:
+            init_path.write_text(
+                original_init.replace('__version__ = "0.1.0"',
+                                      '__version__ = "0.1.0-beta.5"'),
+                encoding="utf-8")
+            beta5 = self.run_installed("--version")
+            self.assertEqual(beta5.returncode, 0)
+            self.assertEqual(beta5.stdout, "coinpaper-lite 0.1.0-beta.5\n")
+            self.assertNotEqual(beta5.stdout, expected_version)
+        finally:
+            init_path.write_text(original_init, encoding="utf-8")
         desktop = Path(self.env["XDG_DATA_HOME"]) / "applications/coinpaper-lite-settings.desktop"
         desktop_text = desktop.read_text()
         self.assertIn("Exec=" + str(launcher) + " settings", desktop_text)
