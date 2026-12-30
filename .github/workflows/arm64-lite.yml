@@ -73,12 +73,12 @@ jobs:
           mkdir -m 0700 "$iso/runtime"
           mkdir -p "$iso/home" "$iso/config" "$iso/data" \
             "$iso/state" "$iso/cache" "$iso/render" \
-            "$iso/render-work" "$iso/doctor-work" "$iso/logs"
+            "$iso/render-work" "$iso/doctor-work"
           test "$(stat -c '%a' "$iso/runtime")" = "700"
           test -z "$(find "$iso/runtime" -mindepth 1 -print -quit)"
           printf 'LITE_ISO=%s\n' "$iso" >> "$GITHUB_ENV"
           export LITE_ISO="$iso"
-          logs="$iso/logs"
+          logs="$(mktemp -d -- "$runner_temp/lite-logs.XXXXXX")"
           export HOME="$iso/home"
           export XDG_CONFIG_HOME="$iso/config"
           export XDG_DATA_HOME="$iso/data"
@@ -407,7 +407,6 @@ jobs:
             exit 1
           fi
           workspace="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
-          logs="$iso/logs"
           runtime="$iso/runtime"
           render_cwd="$iso/render-work"
           export HOME="$iso/home"
