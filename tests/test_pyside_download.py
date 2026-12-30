@@ -198,7 +198,8 @@ class PySideDownloadCompatibilityTest(unittest.TestCase):
         for env in (
                 {"PIP_EXTRA_INDEX_URL": secret_url},
                 {"PIP_FIND_LINKS": "/private/secret-wheels"},
-                {"PIP_NO_INDEX": "1"}):
+                {"PIP_INDEX_URL": secret_url,
+                 "PIP_FIND_LINKS": "/local/wheels"}):
             with self.subTest(env_keys=tuple(env)):
                 result = self.assess({"libc_version": "2.30"}, env=env)
                 self.assertEqual(result["reason"], "alternative_source")
@@ -242,6 +243,109 @@ class PySideDownloadCompatibilityTest(unittest.TestCase):
         self.assertTrue(unknown_alt["data"]["alternative_sources"])
         self.assertNotIn(
             "secret-token", json.dumps(unknown_alt, ensure_ascii=False))
+
+    def test_official_index_and_target_venv_pip_conf(self):
+        insecure = {"libc_version": "2.30"}
+        for official in (
+                "https://pypi.org/simple",
+                "https://pypi.org/simple/",
+                "https://pypi.python.org/simple/"):
+            for env_key in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL"):
+                with self.subTest(url=official, key=env_key):
+                    result = self.assess(
+                        insecure, env={env_key: official})
+                    self.assertEqual(result["state"], "incompatible")
+                    self.assertEqual(result["reason"], "glibc_too_old")
+                    self.assertFalse(result["data"]["alternative_sources"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            xdg = root / "xdg"
+            (xdg / "pip").mkdir(parents=True)
+            base_env = {"HOME": str(home), "XDG_CONFIG_HOME": str(xdg)}
+            for official in (
+                    "https://pypi.org/simple",
+                    "https://pypi.org/simple/"):
+                with self.subTest(config_official=official):
+                    (xdg / "pip" / "pip.conf").write_text(
+                        "[global]\nindex-url = " + official + "\n",
+                        encoding="utf-8")
+                    result = self.assess(insecure, env=base_env)
+                    self.assertEqual(result["state"], "incompatible")
+                    self.assertEqual(result["reason"], "glibc_too_old")
+
+            venv = root / "target-venv"
+            venv.mkdir()
+            (venv / "pip.conf").write_text(
+                "[global]\nfind-links = /local/wheels\n",
+                encoding="utf-8")
+            (xdg / "pip" / "pip.conf").write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            target = pyside_download.assess_download(
+                runtime_info(**insecure), env=base_env, venv_dir=venv)
+            self.assertEqual(target["state"], "unknown")
+            self.assertEqual(target["reason"], "alternative_source")
+            without_venv = pyside_download.assess_download(
+                runtime_info(**insecure), env=base_env)
+            self.assertEqual(without_venv["state"], "incompatible")
+            self.assertEqual(without_venv["reason"], "glibc_too_old")
+
+            official_venv = root / "official-venv"
+            official_venv.mkdir()
+            (official_venv / "pip.conf").write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            official = pyside_download.assess_download(
+                runtime_info(**insecure), env=base_env,
+                venv_dir=official_venv)
+            self.assertEqual(official["state"], "incompatible")
+            self.assertEqual(official["reason"], "glibc_too_old")
+
+            disabled = pyside_download.assess_download(
+                runtime_info(**insecure),
+                env=dict(base_env, PIP_CONFIG_FILE=os.devnull),
+                venv_dir=venv)
+            self.assertEqual(disabled["state"], "incompatible")
+            self.assertEqual(disabled["reason"], "glibc_too_old")
+            self.assertFalse(disabled["data"]["alternative_sources"])
+
+            # Environment PIP_INDEX_URL overrides the file's custom index-url.
+            custom_cfg = root / "custom-venv"
+            custom_cfg.mkdir()
+            (custom_cfg / "pip.conf").write_text(
+                "[global]\nindex-url = https://user:secret-token@"
+                "example.invalid/simple\n",
+                encoding="utf-8")
+            overridden = pyside_download.assess_download(
+                runtime_info(**insecure),
+                env=dict(base_env, PIP_INDEX_URL="https://pypi.org/simple/"),
+                venv_dir=custom_cfg)
+            self.assertEqual(overridden["state"], "incompatible")
+            self.assertEqual(overridden["reason"], "glibc_too_old")
+            self.assertNotIn(
+                "secret-token", json.dumps(overridden, ensure_ascii=False))
+            custom_alt = pyside_download.assess_download(
+                runtime_info(**insecure),
+                env=base_env,
+                venv_dir=custom_cfg)
+            self.assertEqual(custom_alt["reason"], "alternative_source")
+            self.assertNotIn(
+                "secret-token", json.dumps(custom_alt, ensure_ascii=False))
+
+            # Only explicitly passed venv_dir matters; VIRTUAL_ENV is ignored.
+            decoy = root / "decoy-venv"
+            decoy.mkdir()
+            (decoy / "pip.conf").write_text(
+                "[global]\nfind-links = /decoy/wheels\n",
+                encoding="utf-8")
+            decoy_result = pyside_download.assess_download(
+                runtime_info(**insecure),
+                env=dict(base_env, VIRTUAL_ENV=str(decoy)),
+                venv_dir=root / "empty-venv")
+            self.assertEqual(decoy_result["state"], "incompatible")
+            self.assertEqual(decoy_result["reason"], "glibc_too_old")
 
     def test_current_and_probed_runtime_info(self):
         current = pyside_download.current_runtime_info()

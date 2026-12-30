@@ -732,6 +732,228 @@ class InstallTest(unittest.TestCase):
         }
         self.assertEqual(before, after)
 
+    def test_existing_venv_target_pip_conf_find_links_devnull_and_symlink(self):
+        aarch64_236 = compat_runtime(
+            sysconfig_platform="linux-aarch64",
+            platform_machine="aarch64",
+            libc_version="2.36",
+        )
+        venv = self.base / "target-pipconf-venv"
+        self.make_managed_venv(venv)
+        venv_python = venv / "bin/python3"
+        venv_python.unlink()
+        fake_system = self.base / "fake-system-python"
+        (fake_system / "bin").mkdir(parents=True)
+        fake_python = fake_system / "bin" / "python3"
+        fake_python.write_text("#!/bin/sh\n")
+        fake_python.chmod(0o755)
+        (fake_system / "pip.conf").write_text(
+            "[global]\nfind-links = /fake-system/wheels\n",
+            encoding="utf-8")
+        venv_python.symlink_to(fake_python)
+        decoy = self.base / "decoy-caller-venv"
+        decoy.mkdir()
+        (decoy / "pip.conf").write_text(
+            "[global]\nfind-links = /decoy/wheels\n", encoding="utf-8")
+        env = dict(
+            self.env, LANG="en_US.UTF-8", LC_ALL="", LC_MESSAGES="",
+            VIRTUAL_ENV=str(decoy))
+        before = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        emitted = []
+        with patch.object(
+                installer, "probe_python",
+                return_value=(False, None, None, "missing")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=aarch64_236), \
+                patch.object(
+                    installer.subprocess, "run",
+                    side_effect=AssertionError("pip or venv called")):
+            with self.assertRaises(installer.InstallError) as raised:
+                installer.setup_venv(
+                    env, venv, output=emitted.append)
+        text = " ".join(str(raised.exception).split())
+        self.assertIn("glibc 2.36 is older than 2.39", text)
+        self.assertEqual(raised.exception.partial_venv, None)
+        after = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        self.assertEqual(before, after)
+        self.assertEqual(emitted, [])
+
+        (venv / "pip.conf").write_text(
+            "[global]\nfind-links = /local/wheels\n", encoding="utf-8")
+        calls = []
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            calls.append(args)
+            if "pip" in args:
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        stderr = io.StringIO()
+        with patch.object(
+                installer, "probe_python",
+                side_effect=[
+                    (False, None, None, "missing"),
+                    (True, installer.PYSIDE_VERSION, "6.12.1", None),
+                ]), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=aarch64_236), \
+                patch.object(
+                    installer.subprocess, "run", side_effect=fake_run), \
+                contextlib.redirect_stderr(stderr):
+            python, managed = installer.setup_venv(
+                env, venv, output=emitted.append)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        self.assertTrue(any(
+            "PySide6==6.12.1" in " ".join(command) for command in calls))
+        warning = " ".join(stderr.getvalue().split())
+        self.assertTrue(warning.startswith("Warning:"), warning)
+        self.assertIn("alternative package source", warning)
+
+        before_disabled = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        disabled_env = dict(env, PIP_CONFIG_FILE=os.devnull)
+        with patch.object(
+                installer, "probe_python",
+                return_value=(False, None, None, "missing")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=aarch64_236), \
+                patch.object(
+                    installer.subprocess, "run",
+                    side_effect=AssertionError("pip or venv called")):
+            with self.assertRaises(installer.InstallError) as raised:
+                installer.setup_venv(
+                    disabled_env, venv, output=lambda message: None)
+        self.assertIn(
+            "glibc 2.36 is older than 2.39",
+            " ".join(str(raised.exception).split()))
+        after_disabled = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        self.assertEqual(before_disabled, after_disabled)
+
+    def test_official_index_does_not_disable_early_refusal_and_secret_stays_hidden(self):
+        aarch64_236 = compat_runtime(
+            sysconfig_platform="linux-aarch64",
+            platform_machine="aarch64",
+            libc_version="2.36",
+        )
+        for official in (
+                "https://pypi.org/simple",
+                "https://pypi.org/simple/"):
+            with self.subTest(route="new", official=official):
+                target = self.base / (
+                    "blocked-official-" + str(len(official))) / "new-venv"
+                env = dict(
+                    self.env, LANG="en_US.UTF-8", LC_ALL="",
+                    LC_MESSAGES="", PIP_INDEX_URL=official)
+                emitted = []
+                with patch.object(
+                        installer.pyside_download, "current_runtime_info",
+                        return_value=aarch64_236), \
+                        patch.object(
+                            installer.subprocess, "run",
+                            side_effect=AssertionError("subprocess called")):
+                    with self.assertRaises(
+                            installer.InstallError) as raised:
+                        installer.setup_venv(
+                            env, target, output=emitted.append)
+                text = " ".join(str(raised.exception).split())
+                self.assertIn("glibc 2.36 is older than 2.39", text)
+                self.assertEqual(raised.exception.partial_venv, None)
+                self.assertEqual(emitted, [])
+                self.assertFalse(target.exists())
+                self.assertFalse(target.parent.exists())
+
+            with self.subTest(route="existing", official=official):
+                venv = self.base / (
+                    "official-pipconf-" + str(len(official)))
+                self.make_managed_venv(venv)
+                (venv / "pip.conf").write_text(
+                    "[global]\nindex-url = " + official + "\n",
+                    encoding="utf-8")
+                before = {
+                    str(path.relative_to(venv)): path.read_bytes()
+                    for path in sorted(venv.rglob("*")) if path.is_file()
+                }
+                env = dict(
+                    self.env, LANG="en_US.UTF-8", LC_ALL="", LC_MESSAGES="")
+                with patch.object(
+                        installer, "probe_python",
+                        return_value=(False, None, None, "missing")), \
+                        patch.object(
+                            installer.pyside_download, "probe_runtime_info",
+                            return_value=aarch64_236), \
+                        patch.object(
+                            installer.subprocess, "run",
+                            side_effect=AssertionError("pip called")):
+                    with self.assertRaises(
+                            installer.InstallError) as raised:
+                        installer.setup_venv(
+                            env, venv, output=lambda message: None)
+                self.assertIn(
+                    "glibc 2.36 is older than 2.39",
+                    " ".join(str(raised.exception).split()))
+                after = {
+                    str(path.relative_to(venv)): path.read_bytes()
+                    for path in sorted(venv.rglob("*")) if path.is_file()
+                }
+                self.assertEqual(before, after)
+
+        secret = "https://user:secret-token@example.invalid/simple"
+        venv = self.base / "secret-pipconf-venv"
+        self.make_managed_venv(venv)
+        (venv / "pip.conf").write_text(
+            "[global]\nindex-url = " + secret + "\n", encoding="utf-8")
+        env = dict(
+            self.env, LANG="en_US.UTF-8", LC_ALL="", LC_MESSAGES="")
+        emitted = []
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "pip" in args:
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        stderr = io.StringIO()
+        with patch.object(
+                installer, "probe_python",
+                side_effect=[
+                    (False, None, None, "missing"),
+                    (True, installer.PYSIDE_VERSION, "6.12.1", None),
+                ]), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=aarch64_236), \
+                patch.object(
+                    installer.subprocess, "run", side_effect=fake_run), \
+                contextlib.redirect_stderr(stderr):
+            python, managed = installer.setup_venv(
+                env, venv, output=emitted.append)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        warning = " ".join(stderr.getvalue().split())
+        self.assertTrue(warning.startswith("Warning:"), warning)
+        self.assertIn("alternative package source", warning)
+        self.assertNotIn("secret-token", warning)
+        self.assertNotIn("example.invalid", warning)
+        self.assertNotIn("secret-token", " ".join(emitted))
+
     def test_download_check_uses_base_python_for_new_and_venv_python_for_existing(self):
         existing = self.base / "existing-compatible-venv"
         self.make_managed_venv(existing)
@@ -2578,6 +2800,26 @@ class DiagnosticsCliIntegrationTest(unittest.TestCase):
             " ".join(text_ru.stdout.split()))
         self.assertFalse(target.exists())
         self.assertEqual(self.snapshot(), before)
+
+        for official in (
+                "https://pypi.org/simple",
+                "https://pypi.org/simple/"):
+            with self.subTest(official_index=official):
+                official_env = self.localized_env(
+                    dict(guard_env, PIP_INDEX_URL=official),
+                    "en_US.UTF-8")
+                official_check = self.run_install_script(
+                    "--check", "--json", "--setup-venv",
+                    "--venv-dir", str(target), env=official_env)
+                official_payload = self.json_payload(official_check)
+                self.assertEqual(official_check.returncode, 1)
+                official_download = self.check(
+                    official_payload, "pyside6.download")
+                self.assertEqual(official_download["status"], "fail")
+                self.assertEqual(
+                    official_download["data"]["reason"], "glibc_too_old")
+                self.assertFalse(target.exists())
+                self.assertEqual(self.snapshot(), before)
 
         secret = "https://user:secret-token@example.invalid/simple"
         alt_en = self.run_install_script(

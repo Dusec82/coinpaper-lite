@@ -225,11 +225,17 @@ Linux x86_64 with glibc 2.34 or newer, and Linux aarch64 with glibc 2.39 or
 newer using the interpreter's pip platform tag. A pip platform tag such as
 `linux_arm64` does not match official `aarch64` wheels, and the check does not
 promise a wheel from the CPU name alone. Unknown libc, platform or ABI details
-produce a warning. If an alternative pip package source (environment or
-standard pip configuration) is configured, a confirmed mismatch with official
-wheels is downgraded to a warning because that source may provide a different
-package; configured values, URLs and secrets are never printed or included in
-JSON. Ready installations, explicit `--python` interpreters and reused
+produce a warning. Pip sources are read from environment variables, standard
+pip configuration files and the explicit target virtualenv's `pip.conf`
+without relying on `VIRTUAL_ENV` or resolving a `bin/python3` symlink.
+`PIP_CONFIG_FILE=/dev/null` disables all file configuration. An explicit
+official PyPI index URL (`https://pypi.org/simple` with or without a trailing
+slash, in the environment or `pip.conf`) is not an alternative source. A real
+alternative source (an additional index, another `index-url`, or `find-links`)
+downgrades a confirmed mismatch with official wheels to a warning because it
+may provide a different package; configured values, URLs and secrets are never
+printed or included in JSON. Ready installations, explicit `--python`
+interpreters and reused
 virtualenvs that already provide PySide6 6.12.1 do not get this download check.
 No network or package-source checks are performed.
 
@@ -472,8 +478,10 @@ Before creating a new virtualenv or starting pip, the installer checks the
 interpreter that will run pip against the official PySide6 6.12.1 wheel
 requirements. A confirmed mismatch stops with an English or Russian error
 before any virtualenv directory, marker or pip command is created; uncertain
-libc/platform/ABI information prints a warning and continues. Configured
-alternative pip sources are respected without printing URLs or secrets.
+libc/platform/ABI information prints a warning and continues. Alternative pip
+sources, including the target virtualenv's `pip.conf`, are respected without
+printing URLs or secrets; an explicit official PyPI index URL does not suppress
+the early refusal, and `PIP_CONFIG_FILE=/dev/null` disables file configuration.
 Second, `./install.sh` automatically runs the first `apply` with quote
 refresh, so it also sends the public HTTPS quote requests described below to
 the exchanges; `python3 install.py` without `--apply` does not perform this

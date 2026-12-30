@@ -1733,6 +1733,117 @@ class PythonSelectionDiagnosticsTest(unittest.TestCase):
         self.assertIn("alternative package source", "\n".join(english))
         self.assertIn("альтернативный источник", "\n".join(russian))
 
+    def test_download_check_target_venv_sources_official_and_devnull(self):
+        self.set_pyside(
+            sys.executable, ok=False, version=None, error="missing")
+        venv = self.make_venv()
+        venv_python = venv / "bin/python3"
+        aarch64_236 = {
+            "sysconfig_platform": "linux-aarch64",
+            "platform_machine": "aarch64",
+            "libc_name": "glibc",
+            "libc_version": "2.36",
+        }
+        self.set_env(venv_python, **aarch64_236)
+        self.set_pyside(venv_python, ok=False, version=None, error="missing")
+
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(download.data["target"], "virtualenv")
+        self.assertEqual(report.exit_code, 1)
+
+        (venv / "pip.conf").write_text(
+            "[global]\nfind-links = /local/wheels\n", encoding="utf-8")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(download.data["reason"], "alternative_source")
+        self.assertEqual(download.data["official_reason"], "glibc_too_old")
+        self.assertTrue(download.data["alternative_sources"])
+        self.assertEqual(report.exit_code, 0)
+
+        (venv / "pip.conf").unlink()
+        decoy = self.root / "decoy-venv"
+        decoy.mkdir()
+        (decoy / "pip.conf").write_text(
+            "[global]\nfind-links = /decoy/wheels\n", encoding="utf-8")
+        self.env["VIRTUAL_ENV"] = str(decoy)
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(report.exit_code, 1)
+
+        fake_system = self.root / "fake-system"
+        (fake_system / "bin").mkdir(parents=True)
+        fake_python = fake_system / "bin" / "python3"
+        fake_python.write_text("#!/bin/sh\n", encoding="utf-8")
+        fake_python.chmod(0o755)
+        (fake_system / "pip.conf").write_text(
+            "[global]\nfind-links = /fake-system/wheels\n", encoding="utf-8")
+        venv_python.unlink()
+        venv_python.symlink_to(fake_python)
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(report.exit_code, 1)
+
+        for official in (
+                "https://pypi.org/simple",
+                "https://pypi.org/simple/"):
+            with self.subTest(official_index=official):
+                (venv / "pip.conf").write_text(
+                    "[global]\nindex-url = " + official + "\n",
+                    encoding="utf-8")
+                report = self.run_checks()
+                download = by_id(report, "pyside6.download")
+                self.assertEqual(download.status, "fail")
+                self.assertEqual(download.data["reason"], "glibc_too_old")
+                self.assertEqual(report.exit_code, 1)
+
+                (venv / "pip.conf").unlink()
+                self.env["PIP_INDEX_URL"] = official
+                report = self.run_checks()
+                download = by_id(report, "pyside6.download")
+                self.assertEqual(download.status, "fail")
+                self.assertEqual(download.data["reason"], "glibc_too_old")
+                self.assertEqual(report.exit_code, 1)
+                self.env.pop("PIP_INDEX_URL", None)
+
+        (venv / "pip.conf").write_text(
+            "[global]\nfind-links = /local/wheels\n", encoding="utf-8")
+        self.env["PIP_CONFIG_FILE"] = os.devnull
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertFalse(download.data["alternative_sources"])
+        self.assertEqual(report.exit_code, 1)
+        self.env.pop("PIP_CONFIG_FILE", None)
+        self.env["PIP_INDEX_URL"] = "https://pypi.org/simple/"
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(download.data["reason"], "alternative_source")
+        self.assertEqual(report.exit_code, 0)
+        self.env.pop("PIP_INDEX_URL", None)
+
+        secret = "https://user:secret-token@example.invalid/simple"
+        (venv / "pip.conf").write_text(
+            "[global]\nindex-url = " + secret + "\n", encoding="utf-8")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(download.data["reason"], "alternative_source")
+        self.assertNotIn("secret-token", report.to_json())
+        text = []
+        diagnostics.render_report(report, lang="en", output=text.append)
+        self.assertNotIn("secret-token", "\n".join(text))
+        self.assertNotIn("example.invalid", "\n".join(text))
+
 
 class DiskAndPermissionsDiagnosticsTest(unittest.TestCase):
     def setUp(self):

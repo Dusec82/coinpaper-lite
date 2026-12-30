@@ -605,7 +605,7 @@ def setup_venv(env, venv_path, output=print):
             tainted = True
         assessment = pyside_download.assess_download(
             pyside_download.current_runtime_info(), env=env,
-            required_version=PYSIDE_VERSION)
+            required_version=PYSIDE_VERSION, venv_dir=venv_path)
         _handle_pyside_download_assessment(
             env, lang, assessment, venv_path, retry_command)
         try:
@@ -743,7 +743,7 @@ def setup_venv(env, venv_path, output=print):
         if not created_this_call:
             assessment = pyside_download.assess_download(
                 pyside_download.probe_runtime_info(python, env),
-                env=env, required_version=PYSIDE_VERSION)
+                env=env, required_version=PYSIDE_VERSION, venv_dir=venv_path)
             _handle_pyside_download_assessment(
                 env, lang, assessment, venv_path, retry_command)
         if not created_this_call:

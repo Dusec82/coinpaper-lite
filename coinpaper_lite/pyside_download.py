@@ -10,6 +10,7 @@ the platform tags pip uses for the official PySide6 6.12.1 wheels:
 It does not query PyPI or any other package source, and it never inspects
 values configured for alternative package sources.
 """
+import configparser
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ import re
 import subprocess
 import sys
 import sysconfig
+from urllib.parse import urlsplit
 
 PYTHON_MIN = (3, 10)
 PYTHON_MAX_EXCLUSIVE = (3, 16)
@@ -63,13 +65,8 @@ _UNKNOWN_LIBC_NAMES = frozenset({
     "none",
     "unavailable",
 })
-_PIP_SOURCE_ENV_KEYS = (
-    "PIP_INDEX_URL",
-    "PIP_EXTRA_INDEX_URL",
-    "PIP_FIND_LINKS",
-)
-_PIP_CONFIG_SOURCE_RE = re.compile(
-    r"(?im)^\s*(?:index-url|extra-index-url|find-links|no-index)\s*=")
+_PIP_CONFIG_OPTIONS = ("index-url", "extra-index-url", "find-links")
+_OFFICIAL_INDEX_HOSTS = frozenset({"pypi.org", "pypi.python.org"})
 _VERSION_RE = re.compile(r"\s*(\d+)\.(\d+)(?:\.(\d+))?")
 _LIBC_VERSION_RE = re.compile(r"\s*(\d+)\.(\d+)")
 _PLATFORM_TAG_RE = re.compile(r"[\s.-]+")
@@ -288,58 +285,198 @@ def probe_runtime_info(python, env=None):
     return {"ok": True, **normalize_runtime_info(data)}
 
 
-def _truthy(value):
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        return value.strip().lower() in ("1", "true", "yes", "on")
-    return False
+def _is_official_index_url(value):
+    text = _clean_text(value)
+    if not text:
+        return False
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return False
+    if parts.scheme.lower() != "https":
+        return False
+    host = (parts.hostname or "").lower()
+    if host not in _OFFICIAL_INDEX_HOSTS:
+        return False
+    if parts.username is not None or parts.password is not None:
+        return False
+    if parts.port not in (None, 443):
+        return False
+    if parts.query or parts.fragment:
+        return False
+    return (parts.path or "").rstrip("/") == "/simple"
 
 
-def alternative_sources_configured(env=None):
-    """Return whether pip has an alternative package source configured.
+def _has_real_index_url(value):
+    if not isinstance(value, str) or not value.strip():
+        return False
+    values = value.split()
+    if len(values) != 1:
+        return True
+    return not _is_official_index_url(values[0])
 
-    Environment variables and standard pip configuration files are inspected
-    for source-related keys only; configured values are never returned.
+
+def _has_real_extra_index(value):
+    if not isinstance(value, str):
+        return False
+    return any(
+        not _is_official_index_url(token)
+        for token in value.split()
+        if token
+    )
+
+
+def _has_find_links(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _normalize_option_name(name):
+    return (
+        str(name).strip().lower()
+        .replace("_", "-")
+        .removeprefix("--")
+    )
+
+
+class _PipConfigParser(configparser.RawConfigParser):
+    def optionxform(self, optionstr):
+        return _normalize_option_name(optionstr)
+
+
+def _read_config_options(path):
+    try:
+        if not path.is_file():
+            return {}
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            content = handle.read(131072)
+        parser = _PipConfigParser(interpolation=None, strict=False)
+        parser.read_string(content)
+    except (OSError, ValueError, configparser.Error):
+        # Malformed files are ignored here and left for pip itself to report.
+        return {}
+    sections = {}
+    for section in parser.sections():
+        name = section.strip().lower()
+        if name in ("global", "install"):
+            sections.setdefault(name, []).append(section)
+    values = {}
+    for section_name in ("global", "install"):
+        for section in sections.get(section_name, []):
+            try:
+                items = parser.items(section)
+            except Exception:
+                continue
+            for option, value in items:
+                name = _normalize_option_name(option)
+                if (
+                        name in _PIP_CONFIG_OPTIONS
+                        and isinstance(value, str)
+                        and value.strip()):
+                    values[name] = value.strip()
+    return values
+
+
+def _config_file_paths(env_map, venv_dir):
+    try:
+        raw_env_config = env_map.get("PIP_CONFIG_FILE")
+    except Exception:
+        raw_env_config = None
+    env_config = (
+        _clean_text(raw_env_config)
+        if isinstance(raw_env_config, str)
+        else None
+    )
+    if env_config == os.devnull:
+        return []
+    paths = []
+    global_dirs = [Path("/etc/xdg/pip")]
+    try:
+        raw_dirs = env_map.get("XDG_CONFIG_DIRS")
+    except Exception:
+        raw_dirs = None
+    if isinstance(raw_dirs, str) and raw_dirs.strip():
+        global_dirs = [
+            Path(directory) / "pip"
+            for directory in raw_dirs.split(":") if directory
+        ]
+    for directory in global_dirs:
+        paths.append(directory / "pip.conf")
+    paths.append(Path("/etc/pip.conf"))
+
+    env_config_exists = False
+    if env_config is not None:
+        try:
+            env_config_exists = Path(env_config).exists()
+        except OSError:
+            env_config_exists = False
+    if not env_config_exists:
+        try:
+            home = env_map.get("HOME")
+        except Exception:
+            home = None
+        home = _clean_text(home) if isinstance(home, str) else None
+        try:
+            xdg_config_home = env_map.get("XDG_CONFIG_HOME")
+        except Exception:
+            xdg_config_home = None
+        xdg_config_home = (
+            _clean_text(xdg_config_home)
+            if isinstance(xdg_config_home, str)
+            else None
+        )
+        if home:
+            paths.append(Path(home) / ".pip" / "pip.conf")
+        if xdg_config_home:
+            paths.append(Path(xdg_config_home) / "pip" / "pip.conf")
+        elif home:
+            paths.append(Path(home) / ".config" / "pip" / "pip.conf")
+
+    # Site configuration belongs to the explicit target virtualenv, never to
+    # VIRTUAL_ENV of the caller or to a symlink target of bin/python3.
+    if venv_dir is not None:
+        try:
+            venv_text = str(venv_dir)
+        except Exception:
+            venv_text = ""
+        if venv_text.strip():
+            paths.append(Path(venv_text) / "pip.conf")
+
+    if env_config is not None:
+        paths.append(Path(env_config))
+    return paths
+
+
+def alternative_sources_configured(env=None, venv_dir=None):
+    """Return whether pip has a real alternative package source configured.
+
+    Environment variables, pip configuration files and the explicit target
+    virtualenv's ``pip.conf`` are inspected using pip's precedence order.
+    Explicit official PyPI index URLs (with or without a trailing slash) are
+    not treated as alternative sources.  Configured values are never returned.
     """
     env_map = os.environ if env is None else env
+    options = {}
     try:
-        for key in _PIP_SOURCE_ENV_KEYS:
-            value = env_map.get(key)
-            if isinstance(value, str) and value.strip():
-                return True
-        if _truthy(env_map.get("PIP_NO_INDEX")):
-            return True
+        for path in _config_file_paths(env_map, venv_dir):
+            options.update(_read_config_options(path))
     except Exception:
         pass
-    paths = []
-    try:
-        config_file = env_map.get("PIP_CONFIG_FILE")
-        if isinstance(config_file, str) and config_file.strip():
-            if config_file.strip() != os.devnull:
-                paths = [Path(config_file.strip())]
-        else:
-            paths = [Path("/etc/pip.conf"), Path("/etc/xdg/pip/pip.conf")]
-            xdg = env_map.get("XDG_CONFIG_HOME")
-            home = env_map.get("HOME")
-            if isinstance(xdg, str) and xdg.strip():
-                paths.append(Path(xdg.strip()) / "pip" / "pip.conf")
-            elif isinstance(home, str) and home.strip():
-                paths.append(Path(home.strip()) / ".config" / "pip" / "pip.conf")
-            if isinstance(home, str) and home.strip():
-                paths.append(Path(home.strip()) / ".pip" / "pip.conf")
-    except Exception:
-        paths = []
-    for path in paths:
+    for env_key, option in (
+            ("PIP_INDEX_URL", "index-url"),
+            ("PIP_EXTRA_INDEX_URL", "extra-index-url"),
+            ("PIP_FIND_LINKS", "find-links")):
         try:
-            if not path.is_file():
-                continue
-            with path.open("r", encoding="utf-8", errors="replace") as handle:
-                content = handle.read(65536)
-            if _PIP_CONFIG_SOURCE_RE.search(content):
-                return True
-        except (OSError, ValueError):
-            continue
+            value = env_map.get(env_key)
+        except Exception:
+            value = None
+        if isinstance(value, str) and value.strip():
+            options[option] = value.strip()
+    if _has_real_index_url(options.get("index-url")):
+        return True
+    if _has_real_extra_index(options.get("extra-index-url")):
+        return True
+    if _has_find_links(options.get("find-links")):
+        return True
     return False
 
 
@@ -405,7 +542,8 @@ def _platform_data():
     }
 
 
-def assess_download(info, *, env=None, required_version="6.12.1"):
+def assess_download(
+        info, *, env=None, required_version="6.12.1", venv_dir=None):
     """Assess whether official PySide6 Linux wheels fit the pip interpreter.
 
     The returned dictionary contains a stable state (compatible, incompatible
@@ -428,7 +566,7 @@ def assess_download(info, *, env=None, required_version="6.12.1"):
     libc_name_raw = facts["libc_name"]
     libc_name = libc_name_raw.lower() if libc_name_raw is not None else ""
     libc_version = facts["libc_version"]
-    alternative = alternative_sources_configured(env)
+    alternative = alternative_sources_configured(env, venv_dir=venv_dir)
 
     state = None
     reason = None

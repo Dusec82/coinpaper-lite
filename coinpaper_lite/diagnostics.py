@@ -1136,7 +1136,8 @@ def _pyside_download_result(selection, env_map):
     else:
         return None
     assessment = pyside_download.assess_download(
-        info, env=env_map, required_version=PYSIDE_VERSION)
+        info, env=env_map, required_version=PYSIDE_VERSION,
+        venv_dir=selection.get("venv_path"))
     data = dict(assessment["data"])
     data.update({
         "mode": selection.get("mode"),
