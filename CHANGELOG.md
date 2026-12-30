@@ -25,10 +25,20 @@
   settings, wallpaper backup, quote cache and managed virtualenv, and
   uninstall with exact wallpaper restore. The static Landscape check with
   bundled Core 0.1.6 was repeated for the stable candidate.
-- A separate internal Linux Mint XFCE X11 hardware-check kit for the final
-  candidate is prepared from the corrected L3.3 stand; it is not part of the
-  installation archive or public history. Its live execution has not yet been
-  performed.
+- The final Linux Mint XFCE X11 hardware check was completed on candidate
+  `f349d9d` on 30 December 2026: 17 PASS, 0 FAIL, 0 SKIP in 35 seconds
+  (`x86_64`, Python 3.14.4, one active monitor eDP-1 1920×1080). It installed
+  published beta.5, fetched live quotes and changed settings, updated to 0.1.0
+  with Core 0.1.6, preserved configuration, wallpaper backup, quote cache and
+  managed virtualenv, confirmed timer enabled/active before and after update,
+  checked `doctor` EN/RU with matching normalized JSON, passed `apply
+  --offline`, `status`, `--units-only`, uninstalled while declining virtualenv
+  removal, stopped the timer and restored original XFCE properties
+  byte-for-byte. Actual periodic timer firing was not tested. The hardware
+  check kit remains internal and outside the archive and public history; the
+  final 0.1.0 archive differs from the checked candidate only in documentation.
+  No live 0.1.0 checks were performed on other desktops; earlier desktop
+  results remain historical and scoped to their listed versions.
 
 # Coinpaper Lite 0.1.0-beta.5 — changes since 0.1.0-beta.4
 

@@ -12,6 +12,12 @@ no new features: application, installer, diagnostics, settings and uninstall
 behavior are unchanged relative to beta.5. The previously published
 0.1.0-beta.5 archive remains unchanged and bundles Core v0.1.6.
 
+On 30 December 2026 the 0.1.0 candidate passed the final live hardware check
+on Linux Mint XFCE X11 (`x86_64`, Python 3.14.4, one active monitor eDP-1 at
+1920×1080): 17 PASS, 0 FAIL, 0 SKIP in 35 seconds. Only Linux Mint XFCE X11
+has a completed 0.1.0 hardware check; results for other desktops below are
+historical and apply only to the earlier Lite versions listed.
+
 ## What is included
 
 - Five scenes: Aurora, Landscape, Zen, Terminal and Blueprint; assets BTC, ETH
@@ -74,11 +80,12 @@ desktop environment.
 
 | Desktop | Verified environment | Verified Lite versions | Verification scope and limits |
 |---|---|---|---|
-| Cinnamon | Linux Mint 22.3 (Zena), Cinnamon, X11, 1920×1080, Python 3.12.3 | alpha.2, alpha.4, alpha.5 → alpha.6 | Fresh install with managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration/backup/virtualenv, settings window from the menu, uninstall and wallpaper restore; alpha.5→alpha.6 39 PASS. No live check after alpha.6. |
-| XFCE | Linux Mint 27 (Adrien), XFCE, X11, 1920×1080, Python 3.14.4 | alpha.7, alpha.10, alpha.11, alpha.12, beta.3 | alpha.10: two monitors, sleep and reboot. alpha.11: HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: update and restore, all scenes, timer, uninstall (35 PASS). beta.3: fresh install with managed virtualenv, diagnostics EN/RU, offline refresh, unit regeneration and uninstall; wallpaper restoration visually confirmed. The beta.3 automated A6 stopped on a test-kit timer defect (fixed in L3.3) before comparing XFCE properties and retained files. The final 0.1.0 Linux Mint XFCE X11 hardware check using the corrected kit is prepared but not yet executed. Debian 13 Xfce 4.20.1 is unsupported on CPUs without x86-64-v2. |
-| MATE | Linux Mint MATE, X11, 1920×1080, Python 3.14.4 | alpha.7, alpha.12, beta.2 → beta.3 | alpha.12: fresh install, all five scenes with live Coinbase, timer, uninstall and restore (27 PASS); user confirmed the exchange label above the bottom panel. beta.3: update from beta.2 (15/15) preserving settings, wallpaper backup and managed virtualenv; diagnostics and offline refresh passed; uninstall with `--purge` restored the exact GSettings value and kept the virtualenv. One monitor and managed virtualenv only; no live beta.5/0.1.0 check yet. |
-| GNOME | Ubuntu 26.10 (Stonking Stingray), GNOME, Wayland, 3072×1728, Python 3.14.8 | alpha.5 → alpha.6 | Install with an existing virtualenv, update preserving configuration/backup/virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore (43 PASS). No live check after alpha.6. |
-| LXQt | Ubuntu 26.04.1 LTS / Lubuntu (Resolute Raccoon), LXQt, X11, 1920×1080, Python 3.14.4 | alpha.9 | QEMU/KVM: install, live Coinbase timer and wallpaper restore (37 PASS). Physical laptop: install with managed virtualenv, live timer, visible label above the panel, uninstall and system wallpaper restore (38 PASS). No live check after alpha.9. |
+| XFCE | Linux Mint, XFCE, X11, x86_64, Python 3.14.4 | 0.1.0 | Final hardware check on 30 December 2026, one active monitor eDP-1 1920×1080: installed published beta.5, fetched live quotes and changed settings; updated to 0.1.0 with Core 0.1.6; preserved configuration, wallpaper backup, quote cache and managed virtualenv; timer enabled and active before and after update; `doctor` in Russian and English with matching normalized JSON; successful `apply --offline`, `status`, `--units-only`; uninstall declined virtualenv removal; timer stopped and exact original XFCE wallpaper properties restored byte-for-byte. 17 PASS, 0 FAIL, 0 SKIP in 35 s. Actual periodic timer firing was not tested. The check ran on candidate `f349d9d`; the final 0.1.0 archive differs only in documentation. No live 0.1.0 checks were performed on other desktops. |
+| Cinnamon | Linux Mint 22.3 (Zena), Cinnamon, X11, 1920×1080, Python 3.12.3 | alpha.2, alpha.4, alpha.5 → alpha.6 | Historical results for earlier versions only; no live 0.1.0 check. Fresh install with managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration/backup/virtualenv, settings window from the menu, uninstall and wallpaper restore; alpha.5→alpha.6 39 PASS. No live check after alpha.6. |
+| XFCE (historical) | Linux Mint 27 (Adrien), XFCE, X11, 1920×1080, Python 3.14.4 | alpha.7, alpha.10, alpha.11, alpha.12, beta.3 | Historical results for earlier versions only; not a 0.1.0 check on this environment. alpha.10: two monitors, sleep and reboot. alpha.11: HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: update and restore, all scenes, timer, uninstall (35 PASS). beta.3: fresh install with managed virtualenv, diagnostics EN/RU, offline refresh, unit regeneration and uninstall; wallpaper restoration visually confirmed. The beta.3 automated A6 stopped on a test-kit timer defect (fixed in L3.3); the 0.1.0 check above used the corrected kit and closed that gap. Debian 13 Xfce 4.20.1 is unsupported on CPUs without x86-64-v2. |
+| MATE | Linux Mint MATE, X11, 1920×1080, Python 3.14.4 | alpha.7, alpha.12, beta.2 → beta.3 | Historical results for earlier versions only; no live 0.1.0 check. alpha.12: fresh install, all five scenes with live Coinbase, timer, uninstall and restore (27 PASS); user confirmed the exchange label above the bottom panel. beta.3: update from beta.2 (15/15) preserving settings, wallpaper backup and managed virtualenv; diagnostics and offline refresh passed; uninstall with `--purge` restored the exact GSettings value and kept the virtualenv. One monitor and managed virtualenv only. |
+| GNOME | Ubuntu 26.10 (Stonking Stingray), GNOME, Wayland, 3072×1728, Python 3.14.8 | alpha.5 → alpha.6 | Historical results for earlier versions only; no live 0.1.0 check. Install with an existing virtualenv, update preserving configuration/backup/virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore (43 PASS). No live check after alpha.6. |
+| LXQt | Ubuntu 26.04.1 LTS / Lubuntu (Resolute Raccoon), LXQt, X11, 1920×1080, Python 3.14.4 | alpha.9 | Historical results for earlier versions only; no live 0.1.0 check. QEMU/KVM: install, live Coinbase timer and wallpaper restore (37 PASS). Physical laptop: install with managed virtualenv, live timer, visible label above the panel, uninstall and system wallpaper restore (38 PASS). No live check after alpha.9. |
 
 The 0.1.0 candidate passed 356 isolated tests. In isolated checks it passed a
 clean install, an update from the published beta.5 archive preserving
@@ -86,12 +93,24 @@ configuration, wallpaper backup, quote cache and managed virtualenv, and
 uninstall with exact wallpaper restore. Static Landscape frames rendered
 offscreen in software Qt with bundled Core 0.1.6 were also checked.
 
-The final short Linux Mint XFCE X11 hardware check is prepared as a separate
-internal kit and has not yet been executed. Beta.4 and beta.5 were verified in
-isolation only, so there is no live desktop check yet for beta.4, beta.5 or the
-final 0.1.0 candidate. The Core 0.1.6 Landscape changes were visually confirmed
-on physical hardware during Core acceptance and used in other Coinpaper
-editions; that does not replace a Lite live desktop check.
+The final live hardware check was completed on 30 December 2026 on Linux Mint
+XFCE X11 (`x86_64`, Python 3.14.4, one active monitor eDP-1 at 1920×1080):
+17 PASS, 0 FAIL, 0 SKIP in 35 seconds. It installed published beta.5, fetched
+live quotes and changed settings, updated to 0.1.0 with Core 0.1.6, preserved
+configuration, wallpaper backup, quote cache and managed virtualenv, confirmed
+timer enabled/active before and after the update, checked `doctor` in Russian
+and English with matching normalized JSON, passed `apply --offline`, `status`
+and `--units-only`, uninstalled while declining virtualenv removal, stopped the
+timer and restored the original XFCE wallpaper properties byte-for-byte.
+Actual periodic timer firing was not tested in this run. The check ran on
+candidate `f349d9d`; the final 0.1.0 archive differs from the checked archive
+only in documentation.
+
+No live 0.1.0 checks were performed on Cinnamon, MATE, GNOME or LXQt; their
+results above are historical. Beta.4 and beta.5 were verified in isolation only.
+The Core 0.1.6 Landscape changes were visually confirmed on physical hardware
+during Core acceptance and used in other Coinpaper editions; that does not
+replace a Lite live desktop check.
 
 ### Earlier versions
 
@@ -153,12 +172,13 @@ are removed. Configuration, measurements and the virtualenv remain unless
   monitors; per-monitor scenes are not included.
 - Scenes, assets, ranges, city and interval are changed manually; there is no
   automatic rotation.
-- The 0.1.0 final candidate has not yet had a live desktop check; the short
-  Linux Mint XFCE X11 kit is prepared separately and pending execution.
-  Beta.4 and beta.5 were verified in isolation only. Beta.3 desktop checks
-  covered Linux Mint XFCE and MATE with one monitor; Cinnamon, GNOME and LXQt
-  results apply to earlier alpha versions and exact desktop package versions
-  were not recorded.
+- The 0.1.0 live hardware check covered Linux Mint XFCE X11 with one monitor
+  only; actual periodic timer firing was not tested in that run. No live 0.1.0
+  checks were performed on Cinnamon, MATE, GNOME or LXQt; their results apply
+  only to earlier versions. Beta.4 and beta.5 were verified in isolation only.
+  Beta.3 desktop checks covered Linux Mint XFCE and MATE with one monitor;
+  Cinnamon, GNOME and LXQt results apply to earlier alpha versions and exact
+  desktop package versions were not recorded.
 - Scaling, sleep, reboot, multi-monitor and the full MATE manual checklist were
   not repeated for every desktop. Confirmed deletion of the virtualenv with
   `--remove-venv` was tested only in isolation, and on XFCE the tester accepted

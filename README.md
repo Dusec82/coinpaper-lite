@@ -65,6 +65,12 @@ relative to beta.5: application, installer, diagnostics, settings and uninstall
 behavior are unchanged. The published `0.1.0-beta.5` archive remains unchanged
 with Core v0.1.6.
 
+On 30 December 2026 the 0.1.0 candidate passed the final live check on Linux
+Mint XFCE X11 (`x86_64`, Python 3.14.4, one active monitor eDP-1 at
+1920×1080): 17 PASS, 0 FAIL, 0 SKIP in 35 seconds. Only Linux Mint XFCE X11
+has a completed 0.1.0 hardware check; the results for other desktops below are
+historical and apply to the earlier Lite versions listed.
+
 0.1.0 includes the complete beta.5 feature set:
 
 - bundled Coinpaper Core v0.1.6 with the unchanged 27-file manifest: night
@@ -611,8 +617,20 @@ the beta.5 feature set without new behavior. The 0.1.0 candidate has been
 verified in isolation: clean install, update from the published beta.5 archive
 preserving settings, wallpaper backup, quote cache and managed virtualenv,
 uninstall with exact wallpaper restore, and a static Landscape check with
-Core 0.1.6. A separate short Linux Mint XFCE X11 hardware-check kit is prepared
-and has not yet been executed; beta.5 and beta.4 were verified in isolation
+Core 0.1.6. It also passed the final hardware check on Linux Mint XFCE X11
+(`x86_64`, Python 3.14.4, one active monitor eDP-1 at 1920×1080) on
+30 December 2026: 17 PASS, 0 FAIL, 0 SKIP in 35 seconds. The check installed
+published beta.5, fetched live quotes and changed settings, updated to 0.1.0
+with Core 0.1.6, preserved configuration, wallpaper backup, quote cache and
+managed virtualenv, confirmed the timer as enabled and active before and after
+the update, ran `doctor` in Russian and English with matching normalized JSON,
+passed `apply --offline`, `status` and `--units-only`, uninstalled while
+declining virtualenv removal, stopped the timer and restored the original XFCE
+wallpaper properties byte-for-byte. Actual periodic timer firing was not tested
+in this run. The check ran on candidate `f349d9d`; the final 0.1.0 archive
+differs from the checked archive only in documentation. No live 0.1.0 checks
+were performed on MATE, Cinnamon, GNOME or LXQt; historical results below
+remain scoped to earlier versions. Beta.5 and beta.4 were verified in isolation
 only. Beta.3 was checked on Linux Mint with one active monitor. See
 [Limits and testing](#limits-and-testing) for the results and the scope of the
 desktop checks.
@@ -622,23 +640,35 @@ desktop checks.
 The 0.1.0 candidate was verified in isolation, including a clean install, an
 update from the published beta.5 archive preserving settings, wallpaper backup,
 quote cache and managed virtualenv, uninstall with exact wallpaper restore, and
-a static Landscape render check with bundled Core 0.1.6. The final short Linux
-Mint XFCE X11 hardware check is prepared as a separate internal kit and has not
-yet been executed. Beta.5 and beta.4 were verified in isolation only. The beta.3
-candidate was tested on Linux Mint with one active monitor; the final beta.3
-ZIP differs from the hardware-tested candidate only in the English and Russian
-README and CHANGELOG files. The short checks did not cover sleep, reboot,
-scaling or multiple monitors. Cinnamon, GNOME and LXQt results below come from
-earlier versions; exact desktop package versions were not recorded in the
-historical logs.
+a static Landscape render check with bundled Core 0.1.6. It also passed the
+final live hardware check on 30 December 2026 in Linux Mint XFCE X11:
+`x86_64`, Python 3.14.4, one active monitor eDP-1 at 1920×1080, 17 PASS,
+0 FAIL, 0 SKIP in 35 seconds. The check installed published beta.5, fetched
+live quotes and changed settings, updated to 0.1.0 with Core 0.1.6, preserved
+configuration, wallpaper backup, quote cache and managed virtualenv, confirmed
+the timer as enabled and active before and after the update, checked `doctor`
+in Russian and English with matching normalized JSON, passed `apply --offline`,
+`status` and `--units-only`, uninstalled while declining virtualenv removal,
+stopped the timer and restored the original XFCE wallpaper properties
+byte-for-byte. Actual periodic timer firing was not tested in this run. The
+check ran on candidate `f349d9d`; the final 0.1.0 archive differs from the
+checked archive only in documentation. Only Linux Mint XFCE X11 has a completed
+0.1.0 live check: MATE, Cinnamon, GNOME and LXQt results below are historical
+and apply only to the earlier versions listed. Beta.5 and beta.4 were verified
+in isolation only. The beta.3 candidate was tested on Linux Mint with one
+active monitor; the final beta.3 ZIP differs from the hardware-tested candidate
+only in the English and Russian README and CHANGELOG files. Historical short
+checks did not cover sleep, reboot, scaling or multiple monitors. Exact desktop
+package versions were not recorded in the historical logs.
 
 | Environment | Lite versions verified live | Verified live scenarios | Remaining limits and status |
 |---|---|---|---|
-| Linux Mint 27 (Adrien), XFCE, X11, 1920×1080 | alpha.7, alpha.10, alpha.11, alpha.12, beta.3 | alpha.7: installation, timer, `image-style` creation and restore. alpha.10: two active monitors from installation, sleep and reboot. alpha.11: eDP-1 with HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: short check of update alpha.11 → alpha.12, all scenes, timer, uninstall and restore (35 PASS). beta.3: fresh install with managed virtualenv, timer, diagnostics EN/RU, offline refresh, unit regeneration and uninstall; original wallpaper return visually confirmed. | Exact Xfce package version was not recorded. The beta.3 automated A6 stopped on a test-kit timer defect (fixed in L3.3) before comparing XFCE properties and retained files; the corrected kit has been verified in isolation, and the final 0.1.0 Linux Mint XFCE X11 check using it is prepared but not yet executed. Debian 13 Xfce 4.20.1 is unsupported on CPUs without x86-64-v2. |
-| Linux Mint MATE, X11, 1920×1080 | alpha.7, alpha.12, beta.2 → beta.3 | alpha.12: fresh install with managed virtualenv and PySide6 6.12.1, saved `picture-filename` backup, all five scenes with live Coinbase, timer cycle, uninstall preserving virtualenv/configuration/measurements, wallpaper restore (27 PASS); user confirmed exchange label above the bottom panel. beta.3: update from beta.2 — all 15 checks passed with L3.3; settings, backup and managed virtualenv preserved; diagnostics and offline refresh passed; uninstall with `--purge` restored the exact GSettings value and kept the virtualenv. | Exact Mint and MATE package versions were not recorded. One monitor and managed virtualenv only; settings window, scaling, sleep, reboot, multi-monitor and manual checklist were not covered. No live beta.5/0.1.0 check yet. |
-| Linux Mint 22.3 (Zena), Cinnamon, X11, 1920×1080 | alpha.2, alpha.4, alpha.5 → alpha.6 | Fresh install with managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration/backup/virtualenv, settings window opened from the menu (alpha.4/alpha.5), uninstall and wallpaper restore; alpha.5→alpha.6 — 39 PASS. | Exact Cinnamon package version was not recorded. No live check after alpha.6; scaling, sleep, reboot and second monitor were not tested. |
-| Ubuntu 26.10 (Stonking Stingray), GNOME, Wayland, 3072×1728 | alpha.5 → alpha.6 | Install with an existing virtualenv, update preserving configuration/backup/virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore; 43 PASS. | Exact GNOME Shell version was not recorded. No live check after alpha.6; scaling, sleep, reboot and second monitor were not tested. |
-| Ubuntu 26.04.1 LTS / Lubuntu (Resolute Raccoon), LXQt, X11, 1920×1080 | alpha.9 | QEMU/KVM: install, live Coinbase timer, wallpaper restore (37 PASS). Physical laptop: install with managed virtualenv, live timer, visible label above the panel, uninstall and system wallpaper restore (38 PASS). | Exact LXQt package version was not recorded. No live check after alpha.9; scaling, sleep, reboot and second monitor were not tested. |
+| Linux Mint, XFCE, X11, x86_64, Python 3.14.4 | 0.1.0 | Final hardware check on 30 December 2026, one active monitor eDP-1 1920×1080: installed published beta.5, fetched live quotes and changed settings; updated to 0.1.0 with Core 0.1.6; preserved config, wallpaper backup, quote cache and managed venv; timer enabled/active before and after update; `doctor` EN/RU with normalized JSON match; `apply --offline`, `status`, `--units-only`; uninstall declined venv removal; timer stopped and exact original XFCE properties restored (byte-for-byte). 17 PASS, 0 FAIL, 0 SKIP in 35 s. | Actual periodic timer firing was not tested in this run. The check ran on candidate `f349d9d`; the final 0.1.0 archive differs only in documentation. No live 0.1.0 checks were performed on other desktops. |
+| Linux Mint 27 (Adrien), XFCE, X11, 1920×1080 | alpha.7, alpha.10, alpha.11, alpha.12, beta.3 | alpha.7: installation, timer, `image-style` creation and restore. alpha.10: two active monitors from installation, sleep and reboot. alpha.11: eDP-1 with HDMI-3 hotplug and return, settings window, XRandR transform scaling, sleep and reboot (48 PASS, 1 accepted exception for a pre-existing `current.png` path on another property). alpha.12: short check of update alpha.11 → alpha.12, all scenes, timer, uninstall and restore (35 PASS). beta.3: fresh install with managed virtualenv, timer, diagnostics EN/RU, offline refresh, unit regeneration and uninstall; original wallpaper return visually confirmed. | Historical results for earlier versions only, not a 0.1.0 check on this environment. Exact Xfce package version was not recorded. The beta.3 automated A6 stopped on a test-kit timer defect (fixed in L3.3) before comparing XFCE properties and retained files; the 0.1.0 hardware check above used the corrected kit and closed that gap. Debian 13 Xfce 4.20.1 is unsupported on CPUs without x86-64-v2. |
+| Linux Mint MATE, X11, 1920×1080 | alpha.7, alpha.12, beta.2 → beta.3 | alpha.12: fresh install with managed virtualenv and PySide6 6.12.1, saved `picture-filename` backup, all five scenes with live Coinbase, timer cycle, uninstall preserving virtualenv/configuration/measurements, wallpaper restore (27 PASS); user confirmed exchange label above the bottom panel. beta.3: update from beta.2 — all 15 checks passed with L3.3; settings, backup and managed virtualenv preserved; diagnostics and offline refresh passed; uninstall with `--purge` restored the exact GSettings value and kept the virtualenv. | Historical results for earlier versions only; no live 0.1.0 check. Exact Mint and MATE package versions were not recorded. One monitor and managed virtualenv only; settings window, scaling, sleep, reboot, multi-monitor and manual checklist were not covered. |
+| Linux Mint 22.3 (Zena), Cinnamon, X11, 1920×1080 | alpha.2, alpha.4, alpha.5 → alpha.6 | Fresh install with managed virtualenv and PySide6 6.12.1, live Coinbase cycles and timer, update preserving configuration/backup/virtualenv, settings window opened from the menu (alpha.4/alpha.5), uninstall and wallpaper restore; alpha.5→alpha.6 — 39 PASS. | Historical results for earlier versions only; no live 0.1.0 check. Exact Cinnamon package version was not recorded. No live check after alpha.6; scaling, sleep, reboot and second monitor were not tested. |
+| Ubuntu 26.10 (Stonking Stingray), GNOME, Wayland, 3072×1728 | alpha.5 → alpha.6 | Install with an existing virtualenv, update preserving configuration/backup/virtualenv, live Coinbase timer cycle, uninstall and system wallpaper restore; 43 PASS. | Historical results for earlier versions only; no live 0.1.0 check. Exact GNOME Shell version was not recorded. No live check after alpha.6; scaling, sleep, reboot and second monitor were not tested. |
+| Ubuntu 26.04.1 LTS / Lubuntu (Resolute Raccoon), LXQt, X11, 1920×1080 | alpha.9 | QEMU/KVM: install, live Coinbase timer, wallpaper restore (37 PASS). Physical laptop: install with managed virtualenv, live timer, visible label above the panel, uninstall and system wallpaper restore (38 PASS). | Historical results for earlier versions only; no live 0.1.0 check. Exact LXQt package version was not recorded. No live check after alpha.9; scaling, sleep, reboot and second monitor were not tested. |
 
 - Only one frame is rendered per cycle. Idle CPU and RAM are zero between
   runs; each timer run starts a short Python and Qt process.
@@ -671,8 +701,10 @@ historical logs.
   cache, and uninstall checks. Beta.5 added the static Landscape render check.
   The 0.1.0 candidate adds isolated install, update from the published beta.5
   archive preserving settings, wallpaper backup, quote cache and managed
-  virtualenv, uninstall checks, and the separate final Linux Mint XFCE X11
-  hardware-check kit (live run pending). Beta.1 was tested in isolation.
+  virtualenv, and uninstall checks, and completed the final Linux Mint XFCE X11
+  hardware check on 30 December 2026 (17 PASS, 0 FAIL, 0 SKIP, 35 s; actual
+  periodic timer firing not tested). The final 0.1.0 archive differs from the
+  hardware-tested candidate only in documentation. Beta.1 was tested in isolation.
   Beta.2 was also installed on MATE as the starting point for the beta.3
   update. The earlier multi-monitor, sleep and reboot checks were performed on
   XFCE.
