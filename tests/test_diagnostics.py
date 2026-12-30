@@ -1844,6 +1844,96 @@ class PythonSelectionDiagnosticsTest(unittest.TestCase):
         self.assertNotIn("secret-token", "\n".join(text))
         self.assertNotIn("example.invalid", "\n".join(text))
 
+    def test_download_check_section_priority_and_invalid_url_safe(self):
+        self.set_pyside(
+            sys.executable, ok=False, version=None, error="missing")
+        venv = self.make_venv()
+        venv_python = venv / "bin/python3"
+        self.set_env(
+            venv_python, sysconfig_platform="linux-aarch64",
+            platform_machine="aarch64", libc_name="glibc",
+            libc_version="2.36")
+        self.set_pyside(venv_python, ok=False, version=None, error="missing")
+        user_config = Path(self.env["XDG_CONFIG_HOME"]) / "pip" / "pip.conf"
+        user_config.parent.mkdir(parents=True, exist_ok=True)
+        target_config = venv / "pip.conf"
+
+        # [install] from the lower-priority user file beats [global] from
+        # the higher-priority target venv file.
+        user_config.write_text(
+            "[install]\nindex-url = https://example.invalid/simple\n",
+            encoding="utf-8")
+        target_config.write_text(
+            "[global]\nindex-url = https://pypi.org/simple/\n",
+            encoding="utf-8")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(download.data["reason"], "alternative_source")
+        self.assertEqual(report.exit_code, 0)
+        self.assertNotIn(
+            "example.invalid", report.to_json())
+        lines = []
+        diagnostics.render_report(report, lang="ru", output=lines.append)
+        self.assertNotIn("example.invalid", "\n".join(lines))
+
+        # Reverse: [install] in the target venv overrides a custom [global].
+        user_config.write_text(
+            "[global]\nindex-url = https://example.invalid/simple\n",
+            encoding="utf-8")
+        target_config.write_text(
+            "[install]\nindex-url = https://pypi.org/simple/\n",
+            encoding="utf-8")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(report.exit_code, 1)
+
+        # Environment PIP_INDEX_URL is applied last.
+        user_config.write_text(
+            "[install]\nindex-url = https://example.invalid/simple\n",
+            encoding="utf-8")
+        target_config.write_text(
+            "[global]\nindex-url = https://pypi.org/simple/\n",
+            encoding="utf-8")
+        self.env["PIP_INDEX_URL"] = "https://pypi.org/simple/"
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(report.exit_code, 1)
+        self.env.pop("PIP_INDEX_URL", None)
+
+        for env_key in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL"):
+            for invalid in (
+                    "https://pypi.org:bad/simple",
+                    "https://pypi.org:65536/simple"):
+                with self.subTest(key=env_key, invalid=invalid):
+                    user_config.write_text(
+                        "[global]\nindex-url = https://pypi.org/simple/\n",
+                        encoding="utf-8")
+                    target_config.write_text(
+                        "[install]\nindex-url = https://pypi.org/simple/\n",
+                        encoding="utf-8")
+                    self.env[env_key] = invalid
+                    report = self.run_checks()
+                    download = by_id(report, "pyside6.download")
+                    self.assertEqual(download.status, "warn")
+                    self.assertEqual(
+                        download.data["reason"], "alternative_source")
+                    self.assertEqual(report.exit_code, 0)
+                    payload = report.to_json()
+                    lines = []
+                    diagnostics.render_report(
+                        report, lang="en", output=lines.append)
+                    rendered = "\n".join(lines)
+                    for fragment in (
+                            "pypi.org:bad", ":bad", "65536"):
+                        self.assertNotIn(fragment, payload)
+                        self.assertNotIn(fragment, rendered)
+                    self.env.pop(env_key, None)
+
 
 class DiskAndPermissionsDiagnosticsTest(unittest.TestCase):
     def setUp(self):

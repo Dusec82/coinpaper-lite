@@ -291,16 +291,20 @@ def _is_official_index_url(value):
         return False
     try:
         parts = urlsplit(text)
-    except ValueError:
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower()
+        username = parts.username
+        password = parts.password
+        port = parts.port
+    except (TypeError, ValueError):
         return False
-    if parts.scheme.lower() != "https":
+    if scheme != "https":
         return False
-    host = (parts.hostname or "").lower()
     if host not in _OFFICIAL_INDEX_HOSTS:
         return False
-    if parts.username is not None or parts.password is not None:
+    if username is not None or password is not None:
         return False
-    if parts.port not in (None, 443):
+    if port not in (None, 443):
         return False
     if parts.query or parts.fragment:
         return False
@@ -343,23 +347,23 @@ class _PipConfigParser(configparser.RawConfigParser):
         return _normalize_option_name(optionstr)
 
 
-def _read_config_options(path):
+def _read_config_sections(path):
     try:
         if not path.is_file():
-            return {}
+            return {"global": {}, "install": {}}
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             content = handle.read(131072)
         parser = _PipConfigParser(interpolation=None, strict=False)
         parser.read_string(content)
     except (OSError, ValueError, configparser.Error):
         # Malformed files are ignored here and left for pip itself to report.
-        return {}
+        return {"global": {}, "install": {}}
     sections = {}
     for section in parser.sections():
         name = section.strip().lower()
         if name in ("global", "install"):
             sections.setdefault(name, []).append(section)
-    values = {}
+    values = {"global": {}, "install": {}}
     for section_name in ("global", "install"):
         for section in sections.get(section_name, []):
             try:
@@ -372,7 +376,7 @@ def _read_config_options(path):
                         name in _PIP_CONFIG_OPTIONS
                         and isinstance(value, str)
                         and value.strip()):
-                    values[name] = value.strip()
+                    values[section_name][name] = value.strip()
     return values
 
 
@@ -455,12 +459,16 @@ def alternative_sources_configured(env=None, venv_dir=None):
     not treated as alternative sources.  Configured values are never returned.
     """
     env_map = os.environ if env is None else env
-    options = {}
+    section_options = {"global": {}, "install": {}}
     try:
         for path in _config_file_paths(env_map, venv_dir):
-            options.update(_read_config_options(path))
+            parsed = _read_config_sections(path)
+            for section in ("global", "install"):
+                section_options[section].update(parsed.get(section, {}))
     except Exception:
         pass
+    options = dict(section_options["global"])
+    options.update(section_options["install"])
     for env_key, option in (
             ("PIP_INDEX_URL", "index-url"),
             ("PIP_EXTRA_INDEX_URL", "extra-index-url"),

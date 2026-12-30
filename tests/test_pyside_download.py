@@ -347,6 +347,114 @@ class PySideDownloadCompatibilityTest(unittest.TestCase):
             self.assertEqual(decoy_result["state"], "incompatible")
             self.assertEqual(decoy_result["reason"], "glibc_too_old")
 
+    def test_invalid_index_ports_and_config_section_precedence(self):
+        info = {
+            "sysconfig_platform": "linux-aarch64",
+            "platform_machine": "aarch64",
+            "libc_version": "2.36",
+        }
+        for env_key in ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL"):
+            for invalid in (
+                    "https://pypi.org:bad/simple",
+                    "https://pypi.org:65536/simple"):
+                with self.subTest(key=env_key, invalid=invalid):
+                    result = self.assess(info, env={env_key: invalid})
+                    self.assertEqual(result["state"], "unknown")
+                    self.assertEqual(result["reason"], "alternative_source")
+                    serialized = json.dumps(result, ensure_ascii=False)
+                    for fragment in ("pypi.org", ":bad", "65536"):
+                        self.assertNotIn(fragment, serialized)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            home = root / "home"
+            xdg = root / "xdg"
+            user_config = xdg / "pip" / "pip.conf"
+            user_config.parent.mkdir(parents=True)
+            venv = root / "target-venv"
+            venv.mkdir()
+            base_env = {"HOME": str(home), "XDG_CONFIG_HOME": str(xdg)}
+
+            user_config.write_text(
+                "[install]\nindex-url = https://example.invalid/simple\n",
+                encoding="utf-8")
+            (venv / "pip.conf").write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            user_install_wins = pyside_download.assess_download(
+                runtime_info(**info), env=base_env, venv_dir=venv)
+            self.assertEqual(user_install_wins["state"], "unknown")
+            self.assertEqual(
+                user_install_wins["reason"], "alternative_source")
+            self.assertNotIn(
+                "example.invalid",
+                json.dumps(user_install_wins, ensure_ascii=False))
+
+            user_config.write_text(
+                "[global]\nindex-url = https://example.invalid/simple\n",
+                encoding="utf-8")
+            (venv / "pip.conf").write_text(
+                "[install]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            venv_install_wins = pyside_download.assess_download(
+                runtime_info(**info), env=base_env, venv_dir=venv)
+            self.assertEqual(venv_install_wins["state"], "incompatible")
+            self.assertEqual(
+                venv_install_wins["reason"], "glibc_too_old")
+
+            user_config.write_text(
+                "[install]\nindex-url = https://example.invalid/simple\n",
+                encoding="utf-8")
+            (venv / "pip.conf").write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            env_official = pyside_download.assess_download(
+                runtime_info(**info),
+                env=dict(base_env, PIP_INDEX_URL="https://pypi.org/simple/"),
+                venv_dir=venv)
+            self.assertEqual(env_official["state"], "incompatible")
+            self.assertEqual(env_official["reason"], "glibc_too_old")
+
+            user_config.write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            (venv / "pip.conf").write_text(
+                "[install]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            env_custom = pyside_download.assess_download(
+                runtime_info(**info),
+                env=dict(
+                    base_env,
+                    PIP_INDEX_URL="https://user:secret-token@"
+                                  "example.invalid/simple"),
+                venv_dir=venv)
+            self.assertEqual(env_custom["state"], "unknown")
+            self.assertEqual(env_custom["reason"], "alternative_source")
+            self.assertNotIn(
+                "secret-token",
+                json.dumps(env_custom, ensure_ascii=False))
+
+            disabled = pyside_download.assess_download(
+                runtime_info(**info),
+                env=dict(base_env, PIP_CONFIG_FILE=os.devnull),
+                venv_dir=venv)
+            self.assertEqual(disabled["state"], "incompatible")
+            self.assertEqual(disabled["reason"], "glibc_too_old")
+
+            user_config.write_text(
+                "[global]\nindex-url = https://pypi.org/simple/\n",
+                encoding="utf-8")
+            (venv / "pip.conf").write_text(
+                "[global]\nindex-url = https://pypi.org:bad/simple\n",
+                encoding="utf-8")
+            invalid_config = pyside_download.assess_download(
+                runtime_info(**info), env=base_env, venv_dir=venv)
+            self.assertEqual(invalid_config["state"], "unknown")
+            self.assertEqual(invalid_config["reason"], "alternative_source")
+            serialized = json.dumps(invalid_config, ensure_ascii=False)
+            for fragment in ("pypi.org:bad", ":bad", "65536"):
+                self.assertNotIn(fragment, serialized)
+
     def test_current_and_probed_runtime_info(self):
         current = pyside_download.current_runtime_info()
         self.assertEqual(current["implementation"], "cpython")
