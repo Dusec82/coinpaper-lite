@@ -13,7 +13,7 @@ import tempfile
 import textwrap
 import time
 
-from . import __version__, i18n, service
+from . import __version__, i18n, pyside_download, service
 from .adapters import (
     AdapterError, BackupError as AdapterBackupError, detect_desktop)
 from .config import DEFAULTS, ConfigError, Paths, load, normalize, save
@@ -396,7 +396,8 @@ def probe_python(python, env):
     """Return (ok, PySide6 version, Qt version, error text)."""
     try:
         result = subprocess.run(
-            [str(python), "-c", PROBE], env=env, capture_output=True, text=True, timeout=30)
+            [str(python), "-B", "-c", PROBE],
+            env=env, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, None, None, str(error)
     if result.returncode != 0:
@@ -534,6 +535,29 @@ def _write_marker(venv_path, *, state="creating", tainted=False):
     marker.write_text(json.dumps(data, sort_keys=True) + "\n")
 
 
+def _handle_pyside_download_assessment(
+        env, lang, assessment, venv_path, retry_command):
+    if assessment["state"] == pyside_download.STATE_INCOMPATIBLE:
+        error = _failure(
+            env, lang,
+            cause_key=assessment["message_key"],
+            cause_params=assessment["params"],
+            consequence_key="install.error.consequence.no_changes",
+            details=[_path_detail(lang, venv_path)],
+            action_key="install.error.action.pyside_download",
+            action_params={"version": PYSIDE_VERSION},
+            command=retry_command, cls=InstallError)
+        error.download_compatibility_refusal = True
+        raise error
+    if assessment["state"] == pyside_download.STATE_UNKNOWN:
+        detail = i18n.tr(
+            lang, assessment["message_key"], **assessment["params"])
+        _warn_text(
+            env, lang,
+            "install.warn.pyside_download",
+            detail=detail)
+
+
 def setup_venv(env, venv_path, output=print):
     """Create or reuse a virtualenv and ensure the pinned PySide6 is available."""
     lang = _language(env)
@@ -579,6 +603,11 @@ def setup_venv(env, venv_path, output=print):
                 command=retry_command, cls=InstallError)
         if managed:
             tainted = True
+        assessment = pyside_download.assess_download(
+            pyside_download.current_runtime_info(), env=env,
+            required_version=PYSIDE_VERSION)
+        _handle_pyside_download_assessment(
+            env, lang, assessment, venv_path, retry_command)
         try:
             venv_path.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
@@ -712,6 +741,12 @@ def setup_venv(env, venv_path, output=print):
                 _write_marker(venv_path, state="complete", tainted=False)
             return python, managed
         if not created_this_call:
+            assessment = pyside_download.assess_download(
+                pyside_download.probe_runtime_info(python, env),
+                env=env, required_version=PYSIDE_VERSION)
+            _handle_pyside_download_assessment(
+                env, lang, assessment, venv_path, retry_command)
+        if not created_this_call:
             tainted = True
         if ok:
             _emit(
@@ -825,7 +860,9 @@ def setup_venv(env, venv_path, output=print):
                 _write_marker(venv_path, state="complete", tainted=True)
         return python, managed
     except BaseException as error:
-        if isinstance(error, InstallError) and error.partial_venv:
+        if isinstance(error, InstallError) and (
+                error.partial_venv
+                or getattr(error, "download_compatibility_refusal", False)):
             raise
         raise _failure(
             env, lang,

@@ -22,6 +22,24 @@ from coinpaper_lite.adapters import _parse_gvariant
 from coinpaper_lite.config import save
 
 
+def compat_runtime(**overrides):
+    data = {
+        "version": [3, 12, 7],
+        "version_string": "3.12.7",
+        "implementation": "cpython",
+        "abiflags": "",
+        "gil_disabled": False,
+        "platform_system": "Linux",
+        "platform_machine": "x86_64",
+        "sys_platform": "linux",
+        "sysconfig_platform": "linux-x86_64",
+        "libc_name": "glibc",
+        "libc_version": "2.44",
+    }
+    data.update(overrides)
+    return data
+
+
 class InstallTest(unittest.TestCase):
     def setUp(self):
         self.base = tempdir(self)
@@ -574,6 +592,23 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Kept virtualenv", removed.stdout)
         self.assertIn(str(venv), removed.stdout)
 
+    def test_uninstall_does_not_run_download_compatibility_check(self):
+        installed = self.run_install("--python", sys.executable, "--no-systemctl")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        with patch.object(
+                installer.pyside_download, "current_runtime_info",
+                side_effect=AssertionError("download check called")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    side_effect=AssertionError("download probe called")), \
+                patch.object(
+                    installer, "probe_python",
+                    side_effect=AssertionError("python probe called")):
+            removed = installer.uninstall(
+                self.env, no_systemctl=True, output=lambda message: None)
+        self.assertEqual(removed, 0)
+        self.assertFalse(self.data_dir.exists())
+
     def test_venv_creation_failure_message(self):
         class Failed:
             returncode = 1
@@ -630,6 +665,257 @@ class InstallTest(unittest.TestCase):
         marker = json.loads((venv / installer.VENV_MARKER).read_text())
         self.assertEqual(marker["managed_by"], "coinpaper-lite")
         self.assertTrue(any("PySide6==6.12.1" in " ".join(command) for command in calls))
+
+    def test_new_venv_incompatible_pip_python_fails_before_any_writes(self):
+        cases = (
+            ("en_US.UTF-8", "Cause:", "glibc 2.30 is older than 2.34"),
+            ("ru_RU.UTF-8", "Причина:", "glibc 2.30 старше 2.34"),
+        )
+        for language, label, detail in cases:
+            with self.subTest(language=language):
+                target = self.base / ("blocked-" + language) / "new-venv"
+                env = dict(
+                    self.env, LANG=language, LC_ALL="", LC_MESSAGES="")
+                emitted = []
+                with patch.object(
+                        installer.pyside_download,
+                        "current_runtime_info",
+                        return_value=compat_runtime(libc_version="2.30")), \
+                        patch.object(
+                            installer.subprocess, "run",
+                            side_effect=AssertionError("subprocess called")):
+                    with self.assertRaises(
+                            installer.InstallError) as raised:
+                        installer.setup_venv(
+                            env, target, output=emitted.append)
+                error = raised.exception
+                text = " ".join(str(error).split())
+                self.assertIn(label, text)
+                self.assertIn(detail, text)
+                self.assertIn("PySide6 6.12.1", text)
+                self.assertEqual(error.partial_venv, None)
+                self.assertEqual(error.report["partial_venv"], None)
+                self.assertEqual(emitted, [])
+                self.assertFalse(target.exists())
+                self.assertFalse(target.parent.exists())
+                self.assertFalse((target / installer.VENV_MARKER).exists())
+
+    def test_existing_venv_incompatible_python_fails_before_pip_and_writes(self):
+        venv = self.base / "existing-venv"
+        self.make_managed_venv(venv)
+        before = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        emitted = []
+        with patch.object(
+                installer, "probe_python",
+                return_value=(False, None, None, "missing")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=compat_runtime(libc_version="2.30")), \
+                patch.object(
+                    installer.subprocess, "run",
+                    side_effect=AssertionError("pip or venv called")):
+            with self.assertRaises(installer.InstallError) as raised:
+                installer.setup_venv(
+                    self.env, venv, output=emitted.append)
+        error = raised.exception
+        text = " ".join(str(error).split())
+        self.assertIn("glibc 2.30 is older than 2.34", text)
+        self.assertIn("path:", text)
+        self.assertEqual(error.partial_venv, None)
+        self.assertEqual(emitted, [])
+        after = {
+            str(path.relative_to(venv)): path.read_bytes()
+            for path in sorted(venv.rglob("*")) if path.is_file()
+        }
+        self.assertEqual(before, after)
+
+    def test_download_check_uses_base_python_for_new_and_venv_python_for_existing(self):
+        existing = self.base / "existing-compatible-venv"
+        self.make_managed_venv(existing)
+        calls = []
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            calls.append(args)
+            if "pip" in args:
+                return subprocess.CompletedProcess(args, 0)
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        with patch.object(
+                installer.pyside_download, "current_runtime_info",
+                side_effect=AssertionError("base runtime must not be used")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    return_value=compat_runtime()), \
+                patch.object(
+                    installer, "probe_python",
+                    side_effect=[
+                        (False, None, None, "missing"),
+                        (True, installer.PYSIDE_VERSION, "6.12.1", None),
+                    ]), \
+                patch.object(
+                    installer.subprocess, "run", side_effect=fake_run):
+            python, managed = installer.setup_venv(
+                self.env, existing, output=lambda message: None)
+        self.assertEqual(python, existing / "bin/python3")
+        self.assertTrue(managed)
+        self.assertTrue(any(
+            "PySide6==6.12.1" in " ".join(command) for command in calls))
+
+        fresh = self.base / "fresh-compatible-venv"
+        calls.clear()
+        with patch.object(
+                installer.pyside_download, "current_runtime_info",
+                return_value=compat_runtime()), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    side_effect=AssertionError("new venv must use base")), \
+                patch.object(
+                    installer, "probe_python",
+                    side_effect=[
+                        (False, None, None, "missing"),
+                        (True, installer.PYSIDE_VERSION, "6.12.1", None),
+                    ]), \
+                patch.object(
+                    installer.subprocess, "run", side_effect=fake_run):
+            python, managed = installer.setup_venv(
+                self.env, fresh, output=lambda message: None)
+        self.assertEqual(python, fresh / "bin/python3")
+        self.assertTrue(managed)
+        self.assertTrue(any(
+            "PySide6==6.12.1" in " ".join(command) for command in calls))
+
+    def test_download_compatibility_unknown_warns_without_blocking(self):
+        cases = (
+            ("en_US.UTF-8",
+             "Could not determine the glibc version"),
+            ("ru_RU.UTF-8",
+             "Не удалось определить версию glibc"),
+        )
+        for index, (language, snippet) in enumerate(cases):
+            with self.subTest(language=language):
+                venv = self.base / ("unknown-libc-" + str(index))
+                env = dict(
+                    self.env, LANG=language, LC_ALL="", LC_MESSAGES="")
+                emitted = []
+                real_run = subprocess.run
+
+                def fake_run(command, env=None, **kwargs):
+                    args = [str(item) for item in command]
+                    if "-m" in args and "venv" in args:
+                        python = Path(args[-1]) / "bin/python3"
+                        python.parent.mkdir(parents=True)
+                        python.write_text("#!/bin/sh\n")
+                        python.chmod(0o755)
+                        return subprocess.CompletedProcess(args, 0)
+                    if "pip" in args:
+                        return subprocess.CompletedProcess(args, 0)
+                    return real_run(command, env=env, **kwargs)
+
+                stderr = io.StringIO()
+                with patch.object(
+                        installer.pyside_download, "current_runtime_info",
+                        return_value=compat_runtime(
+                            libc_name="", libc_version="")), \
+                        patch.object(
+                            installer, "probe_python",
+                            side_effect=[
+                                (False, None, None, "missing"),
+                                (True, installer.PYSIDE_VERSION,
+                                 "6.12.1", None),
+                            ]), \
+                        patch.object(
+                            installer.subprocess, "run",
+                            side_effect=fake_run), \
+                        contextlib.redirect_stderr(stderr):
+                    python, managed = installer.setup_venv(
+                        env, venv, output=emitted.append)
+                self.assertEqual(python, venv / "bin/python3")
+                self.assertTrue(managed)
+                warning = " ".join(stderr.getvalue().split())
+                self.assertTrue(
+                    warning.startswith(("Warning:", "Внимание:")), warning)
+                self.assertIn(snippet, warning)
+                self.assertTrue(emitted)
+                self.assertTrue((venv / installer.VENV_MARKER).is_file())
+
+    def test_ready_system_explicit_and_ready_venv_skip_download_check(self):
+        venv = self.base / "ready-venv"
+        self.make_managed_venv(venv)
+        with patch.object(
+                installer.pyside_download, "current_runtime_info",
+                side_effect=AssertionError("base runtime called")), \
+                patch.object(
+                    installer.pyside_download, "probe_runtime_info",
+                    side_effect=AssertionError("venv runtime called")), \
+                patch.object(
+                    installer, "probe_python",
+                    return_value=(
+                        True, installer.PYSIDE_VERSION, "6.12.1", None)):
+            selected = installer.select_python(
+                self.env, output=lambda message: None)
+            self.assertEqual(selected, (sys.executable, None, False))
+            explicit = installer.select_python(
+                self.env, python=sys.executable,
+                output=lambda message: None)
+            self.assertEqual(explicit, (sys.executable, None, False))
+            python, managed = installer.setup_venv(
+                self.env, venv, output=lambda message: None)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+
+    def test_alternative_source_downgrades_to_warning_without_secret_leak(self):
+        secret = "https://user:secret-token@example.invalid/simple"
+        venv = self.base / "alt-source-venv"
+        env = dict(self.env, PIP_INDEX_URL=secret)
+        emitted = []
+        real_run = subprocess.run
+
+        def fake_run(command, env=None, **kwargs):
+            args = [str(item) for item in command]
+            if "-m" in args and "venv" in args:
+                python = Path(args[-1]) / "bin/python3"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+                return subprocess.CompletedProcess(args, 0)
+            if "pip" in args:
+                return subprocess.CompletedProcess(args, 0)
+            return real_run(command, env=env, **kwargs)
+
+        stderr = io.StringIO()
+        with patch.object(
+                installer.pyside_download, "current_runtime_info",
+                return_value=compat_runtime(libc_version="2.30")), \
+                patch.object(
+                    installer, "probe_python",
+                    side_effect=[
+                        (False, None, None, "missing"),
+                        (True, installer.PYSIDE_VERSION, "6.12.1", None),
+                    ]), \
+                patch.object(
+                    installer.subprocess, "run", side_effect=fake_run), \
+                contextlib.redirect_stderr(stderr):
+            python, managed = installer.setup_venv(
+                env, venv, output=emitted.append)
+        self.assertEqual(python, venv / "bin/python3")
+        self.assertTrue(managed)
+        warning = " ".join(stderr.getvalue().split())
+        self.assertTrue(warning.startswith("Warning:"), warning)
+        self.assertIn("alternative package source", warning)
+        self.assertNotIn("secret-token", warning)
+        self.assertNotIn("example.invalid", warning)
+        self.assertNotIn("secret-token", " ".join(emitted))
 
     def test_shell_install_and_uninstall(self):
         fake = self.base / "bin"
@@ -2204,6 +2490,122 @@ class DiagnosticsCliIntegrationTest(unittest.TestCase):
             "diag.pyside6.missing.setup_venv")
         self.assertEqual(
             self.check(payload, "install")["status"], "skip")
+        self.assertFalse(target.exists())
+        self.assertEqual(self.snapshot(), before)
+
+    def test_check_and_doctor_download_compatibility_localized_json_safe(self):
+        installed = self.run_install_script(
+            "--python", sys.executable, "--no-systemctl")
+        self.assertEqual(installed.returncode, 0, installed.stderr)
+        fixture = self.base / "download-guard"
+        fixture.mkdir()
+        (fixture / "sitecustomize.py").write_text(
+            "import os\n"
+            "import platform\n"
+            "import shutil\n"
+            "from collections import namedtuple\n"
+            "_confstr = os.confstr\n"
+            "def _fake_confstr(name):\n"
+            "    if name == 'CS_GNU_LIBC_VERSION':\n"
+            "        return 'glibc 2.30'\n"
+            "    return _confstr(name)\n"
+            "os.confstr = _fake_confstr\n"
+            "platform.libc_ver = lambda *a, **k: ('glibc', '2.30')\n"
+            "Usage = namedtuple('Usage', 'total used free')\n"
+            "shutil.disk_usage = lambda path: Usage(16 << 30, 8 << 30, 8 << 30)\n",
+            encoding="utf-8")
+        guard_env = dict(
+            self.env, PYTHONPATH=str(fixture), PYTHONDONTWRITEBYTECODE="1")
+        env_en = self.localized_env(guard_env, "en_US.UTF-8")
+        env_ru = self.localized_env(guard_env, "ru_RU.UTF-8")
+        target = self.base / "planned-arm-venv"
+        before = self.snapshot()
+
+        doctor = self.run_cli("doctor", "--json", env=env_en)
+        doctor_payload = self.json_payload(doctor)
+        doctor_ids = {
+            item["id"] for item in doctor_payload["checks"]}
+        self.assertNotIn("pyside6.download", doctor_ids)
+        self.assertEqual(
+            self.check(doctor_payload, "pyside6")["status"], "ok")
+        self.assertEqual(
+            self.check(doctor_payload, "install")["status"], "ok")
+
+        default_check = self.run_install_script(
+            "--check", "--json", env=env_en)
+        default_payload = self.json_payload(default_check)
+        self.assertNotIn(
+            "pyside6.download",
+            {item["id"] for item in default_payload["checks"]})
+        self.assertEqual(
+            self.check(default_payload, "pyside6")["status"], "ok")
+
+        check_en = self.run_install_script(
+            "--check", "--json", "--setup-venv",
+            "--venv-dir", str(target), env=env_en)
+        payload_en = self.json_payload(check_en)
+        self.assertEqual(check_en.returncode, 1)
+        self.assertEqual(payload_en["exit_code"], 1)
+        download = self.check(payload_en, "pyside6.download")
+        self.assertEqual(download["status"], "fail")
+        self.assertEqual(
+            download["message_key"], "diag.pyside6.download.glibc")
+        self.assertEqual(download["data"]["reason"], "glibc_too_old")
+        self.assertEqual(download["data"]["target"], "base")
+        self.assertEqual(download["params"]["minimum"], "2.34")
+        check_ru = self.run_install_script(
+            "--check", "--json", "--setup-venv",
+            "--venv-dir", str(target), env=env_ru)
+        self.json_payload(check_ru)
+        self.assertEqual(check_en.stdout, check_ru.stdout)
+        self.assertEqual(check_ru.stderr, "")
+        self.assertFalse(target.exists())
+        self.assertEqual(self.snapshot(), before)
+
+        text_en = self.run_install_script(
+            "--check", "--setup-venv",
+            "--venv-dir", str(target), env=env_en)
+        text_ru = self.run_install_script(
+            "--check", "--setup-venv",
+            "--venv-dir", str(target), env=env_ru)
+        self.assertEqual(text_en.returncode, 1)
+        self.assertEqual(text_ru.returncode, 1)
+        self.assertIn(
+            "glibc 2.30 is older than 2.34",
+            " ".join(text_en.stdout.split()))
+        self.assertIn(
+            "glibc 2.30 старше 2.34",
+            " ".join(text_ru.stdout.split()))
+        self.assertFalse(target.exists())
+        self.assertEqual(self.snapshot(), before)
+
+        secret = "https://user:secret-token@example.invalid/simple"
+        alt_en = self.run_install_script(
+            "--check", "--json", "--setup-venv",
+            "--venv-dir", str(target),
+            env=self.localized_env(
+                dict(guard_env, PIP_INDEX_URL=secret), "en_US.UTF-8"))
+        alt_payload = self.json_payload(alt_en)
+        self.assertEqual(alt_en.returncode, 0)
+        alt_download = self.check(alt_payload, "pyside6.download")
+        self.assertEqual(alt_download["status"], "warn")
+        self.assertEqual(
+            alt_download["message_key"],
+            "diag.pyside6.download.alternative_source")
+        self.assertEqual(
+            alt_download["data"]["reason"], "alternative_source")
+        alt_ru = self.run_install_script(
+            "--check", "--json", "--setup-venv",
+            "--venv-dir", str(target),
+            env=self.localized_env(
+                dict(guard_env, PIP_INDEX_URL=secret), "ru_RU.UTF-8"))
+        self.json_payload(alt_ru)
+        self.assertEqual(alt_en.stdout, alt_ru.stdout)
+        for result in (alt_en, alt_ru):
+            self.assertNotIn(
+                "secret-token", result.stdout + result.stderr)
+            self.assertNotIn(
+                "example.invalid", result.stdout + result.stderr)
         self.assertFalse(target.exists())
         self.assertEqual(self.snapshot(), before)
 

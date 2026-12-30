@@ -156,10 +156,15 @@ uninstall proceed without stopping the timer.
 - On `x86_64`, Coinpaper Lite requires **x86-64-v2** or higher: SSE3, SSSE3,
   SSE4.1, SSE4.2, POPCNT, CMPXCHG16B and LAHF/SAHF. CPUs limited to x86-64-v1
   are unsupported.
-- Linux, Python 3.10 or newer with SQLite and TLS, PySide6 with Qt Quick,
-  Shapes and Effects, a working offscreen OpenGL context, and system time zone
-  data. Tested with Python 3.14.10 and Qt/PySide6 6.12.1. Adwaita Sans and
-  JetBrainsMono Nerd Font match the reference typography.
+- Linux x86_64 with glibc 2.34 or newer, or Linux aarch64 with glibc 2.39 or
+  newer for the official PySide6 6.12.1 wheels. Python 3.10 or newer is
+  required; the official PySide6 6.12.1 wheels support CPython 3.10–3.15 with
+  a GIL-enabled compatible ABI. PySide6 must provide Qt Quick, Shapes and
+  Effects; SQLite, TLS, a working offscreen OpenGL context and system time
+  zone data are also required. Tested with Python 3.14.10 and Qt/PySide6
+  6.12.1. Live hardware verification of aarch64/ARM remains pending, so the
+  diagnostics continue to report that architecture as `UNVERIFIED`. Adwaita
+  Sans and JetBrainsMono Nerd Font match the reference typography.
 - GNOME, Cinnamon or MATE: `gsettings` and the desktop's background schema.
 - XFCE: `xfconf-query` and `xrandr`; existing `/backdrop/.../last-image`
   properties are updated and missing properties for active monitors are created.
@@ -170,7 +175,12 @@ uninstall proceed without stopping the timer.
   without touching system packages. Creating a virtualenv requires
   `python3-venv` (or the distribution's equivalent); with the default options,
   if the current Python already provides PySide6 6.12.1, no virtualenv is
-  created.
+  created. Before a new virtualenv is created or pip is started, the
+  interpreter that will run pip is checked against the official PySide6
+  6.12.1 wheel requirements. Confirmed incompatibility stops with an
+  explanation in English or Russian; uncertain information produces a
+  warning. Ready system PySide6, explicit `--python` and a ready reused
+  virtualenv are not blocked by these download requirements.
 - No separate core installation is needed; the pinned Core v0.1.6 is bundled.
 
 ## Environment diagnostics
@@ -206,6 +216,22 @@ timer state; and whether the installed bin directory is in `PATH`. The
 pre-install check reports environment readiness; `doctor` additionally checks
 the installed application directory, launcher, `install.json` metadata,
 installed interpreter and managed virtualenv.
+
+When the selected route requires pip to download PySide6 6.12.1, the report
+also includes `pyside6.download` for the interpreter that will run pip (the
+base Python before a new virtualenv is created, or the existing virtualenv
+Python). It checks CPython 3.10–3.15 with a compatible `cp310-abi3` ABI,
+Linux x86_64 with glibc 2.34 or newer, and Linux aarch64 with glibc 2.39 or
+newer using the interpreter's pip platform tag. A pip platform tag such as
+`linux_arm64` does not match official `aarch64` wheels, and the check does not
+promise a wheel from the CPU name alone. Unknown libc, platform or ABI details
+produce a warning. If an alternative pip package source (environment or
+standard pip configuration) is configured, a confirmed mismatch with official
+wheels is downgraded to a warning because that source may provide a different
+package; configured values, URLs and secrets are never printed or included in
+JSON. Ready installations, explicit `--python` interpreters and reused
+virtualenvs that already provide PySide6 6.12.1 do not get this download check.
+No network or package-source checks are performed.
 
 The check does not download packages or contact exchanges; reachability of
 PyPI and exchange endpoints is tested only when installation or a live
@@ -272,7 +298,8 @@ identifies the area (`os`, `cpu`, `python`, `pyside6`, `qt`, `disk`,
 `doctor`); `severity` is `required`, `warning` or `info`. Stable check IDs
 include `os`, `cpu.x86_64_v2` (or `cpu.architecture`), `python.version`,
 `python.sqlite3`, `python.ssl`, `python.zoneinfo`, `python.venv`, `pyside6`,
-`qt`, `disk.*`, `permissions.*`, `desktop`, `desktop.gsettings`,
+`pyside6.download` (only when a download is required), `qt`, `disk.*`,
+`permissions.*`, `desktop`, `desktop.gsettings`,
 `desktop.xfce`/`desktop.lxqt`, `desktop.resolution`, `config`, `systemd`,
 `systemd.timer`, `path`, and `install`. `message_key` and
 `recommendation_key` are localization keys; `params` and `data` are
@@ -441,6 +468,12 @@ hundred MiB of disk space); with the default options no virtualenv is created
 and no package download occurs when the current interpreter already has
 exactly PySide6 6.12.1, and `--python PATH` also avoids the download when that
 interpreter can import PySide6 (a warning is printed if its version differs).
+Before creating a new virtualenv or starting pip, the installer checks the
+interpreter that will run pip against the official PySide6 6.12.1 wheel
+requirements. A confirmed mismatch stops with an English or Russian error
+before any virtualenv directory, marker or pip command is created; uncertain
+libc/platform/ABI information prints a warning and continues. Configured
+alternative pip sources are respected without printing URLs or secrets.
 Second, `./install.sh` automatically runs the first `apply` with quote
 refresh, so it also sends the public HTTPS quote requests described below to
 the exchanges; `python3 install.py` without `--apply` does not perform this

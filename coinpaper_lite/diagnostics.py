@@ -13,7 +13,7 @@ import sys
 import textwrap
 from typing import Optional
 
-from . import adapters, i18n, installer
+from . import adapters, i18n, installer, pyside_download
 from .config import ConfigError, Paths, load as load_config
 
 STATUS_OK = "ok"
@@ -86,7 +86,8 @@ DISK_REQUIREMENTS = {
 
 PYTHON_INFO_PROBE = (
     "import importlib, importlib.util, json, sys\n"
-    "def has(name):\n"
+    + pyside_download.RUNTIME_INFO_SOURCE
+    + "\ndef has(name):\n"
     "    try:\n"
     "        return importlib.util.find_spec(name) is not None\n"
     "    except Exception:\n"
@@ -112,6 +113,7 @@ PYTHON_INFO_PROBE = (
     "    'venv': has('venv'),\n"
     "    'ensurepip': has('ensurepip'),\n"
     "    'pip': has('pip'),\n"
+    "    **_runtime_info(),\n"
     "}))\n"
 )
 
@@ -414,7 +416,7 @@ def _current_python_environment():
         version = tuple(int(part) for part in sys.version_info[:3])
     except (AttributeError, TypeError, ValueError):
         version = (0, 0, 0)
-    return {
+    result = {
         "ok": True,
         "executable": sys.executable,
         "version": version,
@@ -427,10 +429,12 @@ def _current_python_environment():
         "pip": _module_available("pip"),
         "error": None,
     }
+    result.update(pyside_download.current_runtime_info())
+    return result
 
 
 def _environment_failure(python, error):
-    return {
+    result = {
         "ok": False,
         "executable": str(python),
         "version": None,
@@ -443,6 +447,8 @@ def _environment_failure(python, error):
         "pip": False,
         "error": str(error) or "interpreter probe failed",
     }
+    result.update(pyside_download.normalize_runtime_info({}))
+    return result
 
 
 def _external_python_environment(python, env):
@@ -469,7 +475,7 @@ def _external_python_environment(python, env):
     except (KeyError, TypeError, ValueError) as error:
         return _environment_failure(
             python, "invalid interpreter output: " + str(error))
-    return {
+    result = {
         "ok": True,
         "executable": str(python),
         "version": version,
@@ -484,6 +490,8 @@ def _external_python_environment(python, env):
         "pip": bool(data.get("pip")),
         "error": None,
     }
+    result.update(pyside_download.normalize_runtime_info(data))
+    return result
 
 
 def probe_python_environment(python, env=None):
@@ -1112,6 +1120,44 @@ def _venv_check_result(selection, get_env):
         recommendation_key=None,
         params={},
         data={**data, "reason": selection.get("venv_reason")},
+    )
+
+
+def _pyside_download_result(selection, env_map):
+    """Check official wheel compatibility only when pip must obtain PySide6."""
+    if selection.get("need_base_venv"):
+        target = "base"
+        interpreter = sys.executable
+        info = selection.get("target_env")
+    elif selection.get("need_target_tools"):
+        target = "virtualenv"
+        interpreter = selection.get("target_python")
+        info = selection.get("target_env")
+    else:
+        return None
+    assessment = pyside_download.assess_download(
+        info, env=env_map, required_version=PYSIDE_VERSION)
+    data = dict(assessment["data"])
+    data.update({
+        "mode": selection.get("mode"),
+        "target": target,
+        "python": str(interpreter),
+    })
+    if assessment["state"] == pyside_download.STATE_INCOMPATIBLE:
+        severity, status = SEVERITY_REQUIRED, STATUS_FAIL
+    elif assessment["state"] == pyside_download.STATE_UNKNOWN:
+        severity, status = SEVERITY_WARNING, STATUS_WARN
+    else:
+        severity, status = SEVERITY_REQUIRED, STATUS_OK
+    return CheckResult(
+        id="pyside6.download",
+        group="pyside6",
+        severity=severity,
+        status=status,
+        message_key=assessment["message_key"],
+        recommendation_key=assessment["recommendation_key"],
+        params=dict(assessment["params"]),
+        data=data,
     )
 
 
@@ -2903,6 +2949,9 @@ def run_checks(env=None, paths=None, *, python=None, setup_venv_requested=False,
         selection["target_python"], selection.get("target_env")))
     results.append(_venv_check_result(selection, get_env))
     results.append(selection["pyside_result"])
+    download_result = _pyside_download_result(selection, env_map)
+    if download_result is not None:
+        results.append(download_result)
     qt_result = _qt_result(selection, env_map)
     if qt_result is not None:
         results.append(qt_result)

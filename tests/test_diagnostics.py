@@ -41,7 +41,12 @@ def disk_group_for(report, target):
 
 def python_env(version=(3, 14, 10), *, ok=True, sqlite3=True, ssl=True,
                zoneinfo=True, venv=True, ensurepip=True, pip=True,
-               error=None, **overrides):
+               error=None, implementation="cpython", abiflags="",
+               gil_disabled=False, platform_system="Linux",
+               platform_machine="x86_64", sys_platform="linux",
+               sysconfig_platform="linux-x86_64",
+               libc_name="glibc", libc_version="2.39",
+               **overrides):
     if not ok:
         data = {
             "ok": False,
@@ -69,6 +74,15 @@ def python_env(version=(3, 14, 10), *, ok=True, sqlite3=True, ssl=True,
             "venv": venv,
             "ensurepip": ensurepip,
             "pip": pip,
+            "implementation": implementation,
+            "abiflags": abiflags,
+            "gil_disabled": gil_disabled,
+            "platform_system": platform_system,
+            "platform_machine": platform_machine,
+            "sys_platform": sys_platform,
+            "sysconfig_platform": sysconfig_platform,
+            "libc_name": libc_name,
+            "libc_version": libc_version,
             "error": None,
         }
     data.update(overrides)
@@ -1527,6 +1541,197 @@ class PythonSelectionDiagnosticsTest(unittest.TestCase):
         self.assertFalse(self.default_venv.exists())
         self.assertEqual(by_id(report, "pyside6").status, "warn")
         self.assertEqual(report.exit_code, 0)
+
+    def test_download_check_glibc_platform_python_and_localized_json(self):
+        self.set_pyside(
+            sys.executable, ok=False, version=None, error="missing")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "ok")
+        self.assertEqual(download.severity, "required")
+        self.assertEqual(download.message_key, "diag.pyside6.download.ok")
+        self.assertEqual(download.data["target"], "base")
+        self.assertEqual(download.data["mode"], "default")
+        self.assertEqual(download.data["python"], sys.executable)
+        self.assertEqual(report.exit_code, 0)
+
+        self.set_env(sys.executable, libc_version="2.33")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.severity, "required")
+        self.assertEqual(
+            download.message_key, "diag.pyside6.download.glibc")
+        self.assertEqual(
+            download.recommendation_key,
+            "diag.pyside6.download.recommendation.incompatible")
+        self.assertEqual(
+            download.params,
+            {"required": "6.12.1", "version": "2.33",
+             "minimum": "2.34", "platform": "linux_x86_64"})
+        self.assertEqual(download.data["reason"], "glibc_too_old")
+        self.assertEqual(download.data["required_glibc"], "2.34")
+        self.assertEqual(report.exit_code, 1)
+        english = []
+        russian = []
+        diagnostics.render_report(report, lang="en", output=english.append)
+        diagnostics.render_report(report, lang="ru", output=russian.append)
+        self.assertTrue(any(
+            "glibc 2.33 is older than 2.34" in line
+            for line in english), english)
+        self.assertTrue(any(
+            "glibc 2.33 старше 2.34" in line
+            for line in russian), russian)
+        before_json = report.to_json()
+        self.assertEqual(json.loads(before_json), report.as_json())
+
+        self.set_env(
+            sys.executable, sysconfig_platform="linux-aarch64",
+            platform_machine="aarch64", libc_version="2.38")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.params["minimum"], "2.39")
+        self.assertEqual(download.data["required_glibc"], "2.39")
+        self.assertEqual(report.exit_code, 1)
+
+        self.set_env(
+            sys.executable, sysconfig_platform="linux-aarch64",
+            platform_machine="aarch64", libc_version="2.39")
+        report = self.run_checks()
+        self.assertEqual(by_id(report, "pyside6.download").status, "ok")
+        self.assertEqual(report.exit_code, 0)
+
+        self.set_env(
+            sys.executable, sysconfig_platform="linux-arm64",
+            platform_machine="arm64", libc_version="2.39")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(
+            download.message_key, "diag.pyside6.download.arm64")
+        self.assertEqual(download.data["reason"], "arm64_wheel_tag")
+        self.assertEqual(report.exit_code, 1)
+
+        self.set_env(
+            sys.executable, sysconfig_platform="linux-x86_64",
+            platform_machine="x86_64", libc_name="", libc_version="")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(download.severity, "warning")
+        self.assertEqual(
+            download.message_key, "diag.pyside6.download.unknown_libc")
+        self.assertEqual(
+            download.recommendation_key,
+            "diag.pyside6.download.recommendation.unknown")
+        self.assertEqual(report.exit_code, 0)
+
+        self.set_env(
+            sys.executable, version=(3, 16, 0), libc_name="glibc",
+            libc_version="2.44")
+        report = self.run_checks()
+        self.assertEqual(by_id(report, "python.version").status, "ok")
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(
+            download.message_key, "diag.pyside6.download.python")
+        self.assertEqual(report.exit_code, 1)
+
+        for version in ((3, 10, 0), (3, 15, 9)):
+            with self.subTest(version=version):
+                self.set_env(sys.executable, version=version)
+                report = self.run_checks()
+                self.assertEqual(
+                    by_id(report, "pyside6.download").status, "ok")
+
+        self.set_env(
+            sys.executable, version=(3, 14, 10), abiflags="t",
+            gil_disabled=True)
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(
+            download.message_key, "diag.pyside6.download.abi")
+
+    def test_ready_python_and_venv_are_not_blocked_but_reused_venv_is_checked(self):
+        self.set_env(sys.executable, libc_version="2.30")
+        report = self.run_checks()
+        self.assertFalse(any(
+            result.id == "pyside6.download" for result in report.results))
+        self.assertEqual(by_id(report, "pyside6").status, "ok")
+        self.assertEqual(report.exit_code, 0)
+
+        candidate = str(self.root / "custom/bin/python3")
+        self.set_env(candidate, libc_version="2.30")
+        self.set_pyside(candidate)
+        report = self.run_checks(python=candidate)
+        self.assertFalse(any(
+            result.id == "pyside6.download" for result in report.results))
+        self.assertEqual(by_id(report, "pyside6").status, "ok")
+        self.assertEqual(report.exit_code, 0)
+
+        self.set_pyside(
+            sys.executable, ok=False, version=None, error="missing")
+        venv = self.make_venv()
+        venv_python = venv / "bin/python3"
+        self.set_env(venv_python, libc_version="2.30")
+        self.set_pyside(venv_python)
+        report = self.run_checks()
+        self.assertFalse(any(
+            result.id == "pyside6.download" for result in report.results))
+        self.assertEqual(
+            by_id(report, "pyside6").message_key,
+            "diag.pyside6.venv.ready")
+        self.assertEqual(report.exit_code, 0)
+
+        self.set_pyside(venv_python, ok=False, version=None, error="missing")
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "fail")
+        self.assertEqual(download.data["target"], "virtualenv")
+        self.assertEqual(download.data["python"], str(venv_python))
+        self.assertEqual(report.exit_code, 1)
+
+        self.set_env(sys.executable, libc_version="2.30")
+        self.set_env(venv_python, libc_version="2.39")
+        report = self.run_checks()
+        self.assertEqual(
+            by_id(report, "pyside6.download").status, "ok")
+        self.assertEqual(
+            by_id(report, "pyside6.download").data["target"],
+            "virtualenv")
+        self.assertEqual(report.exit_code, 0)
+
+    def test_download_check_alternative_source_warns_without_secrets(self):
+        secret = "https://user:secret-token@example.invalid/simple"
+        self.set_pyside(
+            sys.executable, ok=False, version=None, error="missing")
+        self.set_env(sys.executable, libc_version="2.30")
+        self.env["PIP_INDEX_URL"] = secret
+        report = self.run_checks()
+        download = by_id(report, "pyside6.download")
+        self.assertEqual(download.status, "warn")
+        self.assertEqual(
+            download.message_key,
+            "diag.pyside6.download.alternative_source")
+        self.assertEqual(download.data["reason"], "alternative_source")
+        self.assertEqual(
+            download.data["official_reason"], "glibc_too_old")
+        self.assertTrue(download.data["alternative_sources"])
+        self.assertEqual(report.exit_code, 0)
+        payload = report.to_json()
+        self.assertNotIn("secret-token", payload)
+        self.assertNotIn("example.invalid", payload)
+        english = []
+        russian = []
+        diagnostics.render_report(report, lang="en", output=english.append)
+        diagnostics.render_report(report, lang="ru", output=russian.append)
+        text = "\n".join(english + russian)
+        self.assertNotIn("secret-token", text)
+        self.assertNotIn("example.invalid", text)
+        self.assertIn("alternative package source", "\n".join(english))
+        self.assertIn("альтернативный источник", "\n".join(russian))
 
 
 class DiskAndPermissionsDiagnosticsTest(unittest.TestCase):

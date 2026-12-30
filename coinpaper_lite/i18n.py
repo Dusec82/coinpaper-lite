@@ -275,6 +275,82 @@ MESSAGES = {
         "diag.pyside6.venv.marker_error": (
             "Virtualenv {venv} has an invalid management marker."
         ),
+        "diag.pyside6.download.ok": (
+            "Official PySide6 {required} wheels are compatible with the "
+            "interpreter that will run pip (CPython {python}, {platform}, "
+            "glibc {glibc})."
+        ),
+        "diag.pyside6.download.python": (
+            "Official PySide6 {required} Linux wheels require CPython "
+            "3.10–3.15; the interpreter that will run pip reports "
+            "{implementation} {python}."
+        ),
+        "diag.pyside6.download.abi": (
+            "Official PySide6 {required} wheels use the cp310-abi3 stable "
+            "ABI and require a GIL-enabled CPython 3.10–3.15; the "
+            "interpreter that will run pip reports a free-threaded ABI "
+            "(Python {python})."
+        ),
+        "diag.pyside6.download.not_linux": (
+            "Official PySide6 {required} wheels require Linux; the "
+            "interpreter that will run pip reports {system}."
+        ),
+        "diag.pyside6.download.platform": (
+            "Official PySide6 {required} Linux wheels provide x86_64 "
+            "(glibc {x86_64_glibc}) and aarch64 (glibc {aarch64_glibc}) "
+            "tags; pip platform tag is {platform}."
+        ),
+        "diag.pyside6.download.arm64": (
+            "pip platform tag {platform} uses arm64, which does not match "
+            "the official PySide6 {required} aarch64 wheel tags."
+        ),
+        "diag.pyside6.download.glibc": (
+            "glibc {version} is older than {minimum}, required for official "
+            "PySide6 {required} wheels with pip platform tag {platform}."
+        ),
+        "diag.pyside6.download.non_glibc": (
+            "libc {libc} is not glibc; official PySide6 {required} Linux "
+            "wheels require glibc {x86_64_glibc} on x86_64 or "
+            "{aarch64_glibc} on aarch64."
+        ),
+        "diag.pyside6.download.unknown_libc": (
+            "Could not determine the glibc version for the interpreter that "
+            "will run pip; official PySide6 {required} wheels require glibc "
+            "{minimum} for pip platform tag {platform}."
+        ),
+        "diag.pyside6.download.unknown_platform": (
+            "Could not determine the pip platform tag for the interpreter "
+            "that will run pip; official PySide6 {required} Linux wheels "
+            "require x86_64 (glibc {x86_64_glibc}) or aarch64 (glibc "
+            "{aarch64_glibc})."
+        ),
+        "diag.pyside6.download.unknown_python": (
+            "Could not determine the Python implementation, version or ABI "
+            "for the interpreter that will run pip; official PySide6 "
+            "{required} wheels require CPython 3.10–3.15 with a compatible "
+            "ABI."
+        ),
+        "diag.pyside6.download.unknown_abi": (
+            "Could not determine CPython ABI details for the interpreter "
+            "that will run pip; official PySide6 {required} wheels require "
+            "a GIL-enabled CPython 3.10–3.15 ABI."
+        ),
+        "diag.pyside6.download.alternative_source": (
+            "Official PySide6 {required} wheel requirements are not "
+            "confirmed for the interpreter that will run pip, but an "
+            "alternative package source is configured; pip will continue "
+            "with that source and may still fail."
+        ),
+        "diag.pyside6.download.recommendation.incompatible": (
+            "Use CPython 3.10–3.15 on Linux x86_64 with glibc 2.34 or "
+            "newer, or aarch64 with glibc 2.39 or newer, or provide a ready "
+            "PySide6 {required} interpreter/virtualenv."
+        ),
+        "diag.pyside6.download.recommendation.unknown": (
+            "Verify the interpreter platform, libc and ABI before "
+            "downloading, or provide a ready PySide6 {required} "
+            "interpreter/virtualenv."
+        ),
         "diag.disk.low": (
             "Only {free} is available at {path}; the recommended reserve is "
             "{recommended}."
@@ -764,6 +840,11 @@ MESSAGES = {
         "install.error.action.python_conflict": (
             "Use either --python or --setup-venv/--venv-dir, not both."
         ),
+        "install.error.action.pyside_download": (
+            "Use a compatible Python/platform or install PySide6 {version} "
+            "manually, then run the installer again:"
+        ),
+        "install.warn.pyside_download": "Warning: {detail}",
         "install.error.action.config": (
             "Fix the existing configuration while preserving your settings, "
             "then run the installer again:"
@@ -1694,6 +1775,85 @@ MESSAGES = {
             "Виртуальное окружение {venv} содержит некорректный маркер "
             "управления."
         ),
+        "diag.pyside6.download.ok": (
+            "Официальные колёса PySide6 {required} совместимы с "
+            "интерпретатором, который будет запускать pip (CPython "
+            "{python}, {platform}, glibc {glibc})."
+        ),
+        "diag.pyside6.download.python": (
+            "Официальные колёса PySide6 {required} для Linux требуют "
+            "CPython 3.10–3.15; интерпретатор, который будет запускать "
+            "pip, сообщает {implementation} {python}."
+        ),
+        "diag.pyside6.download.abi": (
+            "Официальные колёса PySide6 {required} используют стабильный "
+            "ABI cp310-abi3 и требуют CPython 3.10–3.15 с GIL; "
+            "интерпретатор, который будет запускать pip, сообщает о "
+            "free-threaded ABI (Python {python})."
+        ),
+        "diag.pyside6.download.not_linux": (
+            "Официальные колёса PySide6 {required} требуют Linux; "
+            "интерпретатор, который будет запускать pip, сообщает {system}."
+        ),
+        "diag.pyside6.download.platform": (
+            "Официальные колёса PySide6 {required} для Linux предоставляют "
+            "теги x86_64 (glibc {x86_64_glibc}) и aarch64 (glibc "
+            "{aarch64_glibc}); тег платформы pip — {platform}."
+        ),
+        "diag.pyside6.download.arm64": (
+            "Тег платформы pip {platform} использует arm64 и не "
+            "соответствует официальным тегам колёс PySide6 {required} для "
+            "aarch64."
+        ),
+        "diag.pyside6.download.glibc": (
+            "glibc {version} старше {minimum}, требуемой для официальных "
+            "колёс PySide6 {required} с тегом платформы pip {platform}."
+        ),
+        "diag.pyside6.download.non_glibc": (
+            "libc {libc} не является glibc; официальные колёса PySide6 "
+            "{required} для Linux требуют glibc {x86_64_glibc} на x86_64 "
+            "или {aarch64_glibc} на aarch64."
+        ),
+        "diag.pyside6.download.unknown_libc": (
+            "Не удалось определить версию glibc для интерпретатора, "
+            "который будет запускать pip; официальные колёса PySide6 "
+            "{required} требуют glibc {minimum} для тега платформы pip "
+            "{platform}."
+        ),
+        "diag.pyside6.download.unknown_platform": (
+            "Не удалось определить тег платформы pip для интерпретатора, "
+            "который будет запускать pip; официальные колёса PySide6 "
+            "{required} для Linux требуют x86_64 (glibc {x86_64_glibc}) или "
+            "aarch64 (glibc {aarch64_glibc})."
+        ),
+        "diag.pyside6.download.unknown_python": (
+            "Не удалось определить реализацию, версию или ABI Python для "
+            "интерпретатора, который будет запускать pip; официальные "
+            "колёса PySide6 {required} требуют CPython 3.10–3.15 с "
+            "совместимым ABI."
+        ),
+        "diag.pyside6.download.unknown_abi": (
+            "Не удалось определить параметры ABI CPython для "
+            "интерпретатора, который будет запускать pip; официальные "
+            "колёса PySide6 {required} требуют ABI CPython 3.10–3.15 с GIL."
+        ),
+        "diag.pyside6.download.alternative_source": (
+            "Соответствие официальным колёсам PySide6 {required} для "
+            "интерпретатора, который будет запускать pip, не подтверждено, "
+            "но настроен альтернативный источник пакетов; pip продолжит "
+            "работу с ним и может завершиться ошибкой."
+        ),
+        "diag.pyside6.download.recommendation.incompatible": (
+            "Используйте CPython 3.10–3.15 в Linux x86_64 с glibc 2.34 или "
+            "новее либо в aarch64 с glibc 2.39 или новее, или подготовьте "
+            "готовый интерпретатор/виртуальное окружение с PySide6 "
+            "{required}."
+        ),
+        "diag.pyside6.download.recommendation.unknown": (
+            "Проверьте платформу, libc и ABI интерпретатора перед "
+            "загрузкой или подготовьте готовый интерпретатор/виртуальное "
+            "окружение с PySide6 {required}."
+        ),
         "diag.disk.low": (
             "В {path} свободно только {free}; рекомендуемый запас — "
             "{recommended}."
@@ -2200,6 +2360,11 @@ MESSAGES = {
             "Используйте либо --python, либо --setup-venv/--venv-dir, но не "
             "оба варианта."
         ),
+        "install.error.action.pyside_download": (
+            "Используйте совместимый Python/платформу или установите "
+            "PySide6 {version} вручную, затем снова запустите установщик:"
+        ),
+        "install.warn.pyside_download": "Внимание: {detail}",
         "install.error.action.config": (
             "Исправьте существующую конфигурацию, сохранив ваши настройки, "
             "затем повторите установку:"
