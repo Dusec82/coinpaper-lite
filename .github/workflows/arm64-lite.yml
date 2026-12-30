@@ -1,0 +1,642 @@
+# Draft ARM.4.2: do not commit this workflow until the owner approves it.
+name: Lite ARM64 native check
+run-name: Lite ARM64 native check · ${{ github.ref_name }}
+
+on:
+  push:
+    branches:
+      - ci/arm64-lite
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lite-arm64-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      # Mesa llvmpipe OpenGL through Qt RHI; never Qt Quick software.
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: rhi
+      QSG_RHI_BACKEND: opengl
+      QSG_RENDER_LOOP: basic
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install native ARM64 Qt, Mesa, schema and venv packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates \
+            libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 \
+            libxkbcommon0 libdbus-1-3 xvfb xauth \
+            gsettings-desktop-schemas libglib2.0-bin python3-venv
+
+      - name: Verify aarch64, glibc, CPython and isolated Lite diagnostics
+        run: |
+          set -euo pipefail
+          raw_temp="${RUNNER_TEMP:-}"
+          if [ -z "$raw_temp" ] || [ ! -d "$raw_temp" ] || [ -L "$raw_temp" ]; then
+            echo "RUNNER_TEMP must be an existing non-symlink directory" >&2
+            exit 1
+          fi
+          runner_temp="$(cd -- "$raw_temp" && pwd -P)"
+          if [ "$runner_temp" != "${raw_temp%/}" ]; then
+            echo "RUNNER_TEMP must be canonical: $raw_temp vs $runner_temp" >&2
+            exit 1
+          fi
+          if ! iso="$(mktemp -d -- "$runner_temp/lite-arm64.XXXXXX")"; then
+            echo "failed to create unique directory inside RUNNER_TEMP" >&2
+            exit 1
+          fi
+          case "$iso" in
+            "$runner_temp"/lite-arm64.*) ;;
+            *) echo "mktemp returned unexpected path: $iso" >&2; exit 1 ;;
+          esac
+          if [ ! -d "$iso" ] || [ -L "$iso" ]; then
+            echo "unique run directory is invalid: $iso" >&2
+            exit 1
+          fi
+          if [ -z "${GITHUB_ENV:-}" ] || [ ! -f "$GITHUB_ENV" ]; then
+            echo "GITHUB_ENV is unavailable" >&2
+            exit 1
+          fi
+          mkdir -m 0700 "$iso/runtime"
+          mkdir -p "$iso/home" "$iso/config" "$iso/data" \
+            "$iso/state" "$iso/cache" "$iso/render" \
+            "$iso/render-work" "$iso/doctor-work" "$iso/logs"
+          test "$(stat -c '%a' "$iso/runtime")" = "700"
+          test -z "$(find "$iso/runtime" -mindepth 1 -print -quit)"
+          printf 'LITE_ISO=%s\n' "$iso" >> "$GITHUB_ENV"
+          export LITE_ISO="$iso"
+          logs="$iso/logs"
+          export HOME="$iso/home"
+          export XDG_CONFIG_HOME="$iso/config"
+          export XDG_DATA_HOME="$iso/data"
+          export XDG_STATE_HOME="$iso/state"
+          export XDG_CACHE_HOME="$iso/cache"
+          export XDG_RUNTIME_DIR="$iso/runtime"
+          export XDG_CURRENT_DESKTOP="GNOME"
+          export XDG_SESSION_DESKTOP="GNOME"
+          export DESKTOP_SESSION="gnome"
+          export GSETTINGS_BACKEND="keyfile"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$iso/runtime/no-user-bus"
+          export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$iso/runtime/no-system-bus"
+          unset DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE || true
+          export PATH="$HOME/.local/bin:$PATH"
+          unset DISPLAY WAYLAND_DISPLAY PYTHONPATH PYTHONHOME || true
+          unset PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_NO_INDEX || true
+          export PIP_CONFIG_FILE="/dev/null"
+          export APP_DIR="$XDG_DATA_HOME/coinpaper-lite"
+          python3 -B - <<'PY'
+          import os
+          import platform
+          import sys
+          import sysconfig
+
+          assert platform.system() == "Linux", platform.system()
+          assert platform.machine() == "aarch64", platform.machine()
+          assert sys.implementation.name == "cpython", sys.implementation.name
+          version = (sys.version_info.major, sys.version_info.minor)
+          assert (3, 10) <= version < (3, 16), version
+          raw_libc = os.confstr("CS_GNU_LIBC_VERSION")
+          assert raw_libc and raw_libc.startswith("glibc "), raw_libc
+          glibc = tuple(
+              int(part) for part in raw_libc.split()[1].split(".")[:2])
+          assert glibc >= (2, 39), (raw_libc, glibc)
+          abiflags = getattr(sys, "abiflags", "")
+          gil_disabled = sysconfig.get_config_var("Py_GIL_DISABLED")
+          assert not gil_disabled and "t" not in abiflags, (
+              gil_disabled, abiflags)
+          platform_tag = sysconfig.get_platform().replace("-", "_").lower()
+          assert platform_tag == "linux_aarch64", platform_tag
+          runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+          assert runtime_dir, "XDG_RUNTIME_DIR must be isolated"
+          assert os.path.realpath(runtime_dir) == runtime_dir
+          assert (os.stat(runtime_dir).st_mode & 0o777) == 0o700
+          assert not os.listdir(runtime_dir), "isolated runtime must be empty"
+          assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") == (
+              f"unix:path={runtime_dir}/no-user-bus"), (
+              "session bus must point into isolated runtime")
+          assert os.environ.get("DBUS_SYSTEM_BUS_ADDRESS") == (
+              f"unix:path={runtime_dir}/no-system-bus"), (
+              "system bus must point into isolated runtime")
+          print(
+              f"native={platform.machine()} glibc={raw_libc.split()[1]} "
+              f"python={sys.version_info.major}.{sys.version_info.minor}."
+              f"{sys.version_info.micro} implementation={sys.implementation.name} "
+              f"pip_platform={platform_tag}")
+          PY
+          before="$(find "$iso" -mindepth 1 -printf '%P %y\n' | sort)"
+          check_rc=0
+          HTTP_PROXY="http://127.0.0.1:1" HTTPS_PROXY="http://127.0.0.1:1" \
+          http_proxy="http://127.0.0.1:1" https_proxy="http://127.0.0.1:1" \
+          python3 -B install.py --check --json --setup-venv \
+            --venv-dir "$iso/venv" \
+            > "$logs/check-before.json" 2> "$logs/check-before.err" || check_rc=$?
+          if [ "$check_rc" -ne 0 ]; then
+            cat "$logs/check-before.json" "$logs/check-before.err" >&2
+            echo "pre-install check failed with exit code $check_rc" >&2
+            exit "$check_rc"
+          fi
+          after="$(find "$iso" -mindepth 1 -printf '%P %y\n' | sort)"
+          if [ "$before" != "$after" ]; then
+            echo "pre-install check changed the isolated tree" >&2
+            diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") >&2 || true
+            exit 1
+          fi
+          python3 -B - "$logs/check-before.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert payload["exit_code"] == 0, payload["exit_code"]
+          assert payload["ok"] is True
+          checks = {item["id"]: item for item in payload["checks"]}
+          optional = {
+              "cpu.architecture": {"unverified"},
+              "desktop.resolution": {"warn"},
+              "pyside6": {"warn"},
+              "qt": {"skip"},
+              "systemd": {"warn", "ok"},
+              "systemd.timer": {"skip", "warn", "ok"},
+          }
+          failures = [
+              item for item in payload["checks"] if item["status"] == "fail"]
+          assert not failures, failures
+          for check_id, statuses in optional.items():
+              assert check_id in checks, check_id
+              assert checks[check_id]["status"] in statuses, (
+                  check_id, checks[check_id]["status"], statuses)
+          for check_id, item in checks.items():
+              if item["status"] != "ok":
+                  allowed = optional.get(check_id)
+                  assert allowed is not None and item["status"] in allowed, (
+                      check_id, item["status"], allowed)
+          for check_id in (
+                  "os", "python.version", "python.venv", "pyside6.download",
+                  "desktop", "desktop.gsettings", "path", "config"):
+              assert check_id in checks, check_id
+              assert checks[check_id]["status"] == "ok", (
+                  check_id, checks[check_id]["status"])
+          assert checks["cpu.architecture"]["status"] == "unverified"
+          assert checks["pyside6"]["message_key"] == (
+              "diag.pyside6.missing.setup_venv")
+          download = checks["pyside6.download"]
+          assert download["data"]["state"] == "compatible", download["data"]
+          assert download["data"]["reason"] == "compatible", download["data"]
+          assert download["data"]["platform_tag"] == "linux_aarch64", (
+              download["data"])
+          assert download["data"]["required_glibc"] == "2.39", download["data"]
+          print(
+              "pre-install diagnostics: mandatory checks OK; optional:",
+              {key: checks[key]["status"] for key in optional})
+          print("pyside6.download:", download["message_key"],
+                download["data"]["reason"])
+          PY
+          install_rc=0
+          python3 -B install.py --setup-venv --venv-dir "$iso/venv" \
+            --auto-config --no-systemctl \
+            > "$logs/install.out" 2> "$logs/install.err" || install_rc=$?
+          if [ "$install_rc" -ne 0 ]; then
+            cat "$logs/install.out" "$logs/install.err" >&2
+            echo "Lite install failed with exit code $install_rc" >&2
+            exit "$install_rc"
+          fi
+          cat "$logs/install.out"
+          python3 -B - "$iso" <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          iso = Path(sys.argv[1])
+          metadata = json.loads(
+              (Path(os.environ["XDG_DATA_HOME"]) / "coinpaper-lite"
+               / "install.json").read_text(encoding="utf-8"))
+          venv = iso / "venv"
+          assert metadata["version"] == "0.1.0", metadata.get("version")
+          assert metadata["managed_venv"] is True, metadata
+          assert metadata["venv"] == str(venv), metadata.get("venv")
+          assert metadata["python"] == str(venv / "bin" / "python3"), (
+              metadata.get("python"))
+          marker = json.loads(
+              (venv / ".coinpaper-lite-venv").read_text(encoding="utf-8"))
+          assert marker["managed_by"] == "coinpaper-lite", marker
+          assert marker["pyside6"] == "6.12.1", marker
+          state_dir = Path(os.environ["XDG_STATE_HOME"]) / "coinpaper-lite"
+          for name in ("current.png", "backup.json", "stats.jsonl"):
+              assert not (state_dir / name).exists(), name
+          cache_dir = Path(os.environ["XDG_CACHE_HOME"]) / "coinpaper-lite"
+          assert not cache_dir.exists() or not any(cache_dir.iterdir()), (
+              list(cache_dir.glob("*")))
+          print("managed venv:", metadata["venv"])
+          print("state/cache untouched by install: no current.png/backup.json/stats.jsonl/cache")
+          PY
+          "$iso/venv/bin/python3" -B - "$iso/venv" <<'PY'
+          import sys
+          from pathlib import Path
+          import PySide6
+          import PySide6.QtQuick
+
+          assert Path(sys.prefix).resolve() == Path(sys.argv[1]).resolve(), (
+              sys.prefix, sys.argv[1])
+          assert sys.prefix != sys.base_prefix, (sys.prefix, sys.base_prefix)
+          assert PySide6.__version__ == "6.12.1", PySide6.__version__
+          print("venv Python:", sys.executable)
+          print("venv prefix:", sys.prefix)
+          print("PySide6:", PySide6.__version__)
+          PY
+          if [ -z "${GITHUB_WORKSPACE:-}" ] || [ ! -d "$GITHUB_WORKSPACE" ]; then
+            echo "GITHUB_WORKSPACE is unavailable" >&2
+            exit 1
+          fi
+          workspace="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+          doctor_work="$iso/doctor-work"
+          test -d "$doctor_work"
+          test -z "$(find "$doctor_work" -mindepth 1 -print -quit)"
+          cd "$doctor_work"
+          cwd="$(pwd -P)"
+          case "$cwd" in
+            "$workspace"|"$workspace"/*)
+              echo "doctor working directory is inside checkout: $cwd" >&2
+              exit 1
+              ;;
+          esac
+          PYTHONPATH="$APP_DIR" "$iso/venv/bin/python3" -B - <<'PY'
+          import os
+          from pathlib import Path
+
+          iso = Path(os.environ["LITE_ISO"]).resolve()
+          app_dir = Path(os.environ["APP_DIR"]).resolve()
+          workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          cwd = Path.cwd().resolve()
+          assert cwd != workspace and workspace not in cwd.parents, (
+              cwd, workspace)
+          assert not list(cwd.iterdir()), "doctor workdir must be empty"
+          assert app_dir == (iso / "data" / "coinpaper-lite").resolve(), (
+              app_dir, iso)
+          import coinpaper_lite
+          import coinpaper_lite.render as render_module
+          import coinpaper_lite.settings as settings_module
+          expected_pkg = (app_dir / "coinpaper_lite").resolve()
+          assert Path(coinpaper_lite.__file__).resolve().parent == expected_pkg, (
+              coinpaper_lite.__file__)
+          module_file = Path(render_module.__file__).resolve()
+          assert module_file.parent == expected_pkg, (module_file, expected_pkg)
+          assert module_file == (expected_pkg / "render.py").resolve(), (
+              module_file)
+          qml = Path(render_module.QML).resolve()
+          core = Path(render_module.CORE).resolve()
+          assert qml == (expected_pkg / "wallpaper.qml").resolve(), qml
+          assert core == (expected_pkg / "core").resolve(), core
+          assert qml.is_file() and qml.is_relative_to(app_dir)
+          assert core.is_dir() and core.is_relative_to(app_dir)
+          assert (core / "Stage.qml").is_file()
+          assert (core / "Aurora.qml").is_file()
+          assert (core / "aurora.frag.qsb").is_file()
+          assert Path(settings_module.__file__).resolve().parent == expected_pkg
+          print("doctor import/QML/Core paths: OK", module_file, qml, core)
+          PY
+          test -z "$(find "$doctor_work" -mindepth 1 -print -quit)"
+          doctor_rc=0
+          HTTP_PROXY="http://127.0.0.1:1" HTTPS_PROXY="http://127.0.0.1:1" \
+          http_proxy="http://127.0.0.1:1" https_proxy="http://127.0.0.1:1" \
+          xvfb-run -a "$iso/home/.local/bin/coinpaper-lite" doctor --json \
+            > "$logs/doctor.json" 2> "$logs/doctor.err" || doctor_rc=$?
+          if [ "$doctor_rc" -ne 0 ]; then
+            cat "$logs/doctor.json" "$logs/doctor.err" >&2
+            echo "doctor failed with exit code $doctor_rc" >&2
+            exit "$doctor_rc"
+          fi
+          python3 -B - "$logs/doctor.json" "$iso" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          iso = Path(sys.argv[2])
+          assert payload["exit_code"] == 0, payload["exit_code"]
+          assert payload["ok"] is True
+          checks = {item["id"]: item for item in payload["checks"]}
+          optional = {
+              "cpu.architecture": {"unverified"},
+              "desktop.resolution": {"warn", "ok"},
+              "python.venv": {"skip"},
+              "systemd": {"warn", "ok"},
+              "systemd.timer": {"skip", "warn", "ok"},
+          }
+          failures = [
+              item for item in payload["checks"] if item["status"] == "fail"]
+          assert not failures, failures
+          for check_id, statuses in optional.items():
+              assert check_id in checks, check_id
+              assert checks[check_id]["status"] in statuses, (
+                  check_id, checks[check_id]["status"], statuses)
+          for check_id, item in checks.items():
+              if item["status"] != "ok":
+                  allowed = optional.get(check_id)
+                  assert allowed is not None and item["status"] in allowed, (
+                      check_id, item["status"], allowed)
+          for check_id in (
+                  "os", "python.version", "pyside6", "qt", "install",
+                  "desktop", "desktop.gsettings", "path", "config"):
+              assert check_id in checks, check_id
+              assert checks[check_id]["status"] == "ok", (
+                  check_id, checks[check_id]["status"])
+          assert "pyside6.download" not in checks, (
+              "ready managed venv must not trigger pyside6.download")
+          assert checks["pyside6"]["message_key"] == (
+              "diag.pyside6.venv.ready")
+          assert checks["qt"]["data"]["offscreen"] is True
+          assert checks["qt"]["data"]["graphics_api"] in {
+              "OpenGL", "OpenGLES"}, checks["qt"]["data"]
+          assert checks["install"]["data"]["managed_venv"] is True
+          assert checks["install"]["data"]["venv"] == str(iso / "venv")
+          print("doctor: no mandatory failures; ready managed venv verified")
+          print("qt:", checks["qt"]["data"]["graphics_api"],
+                "offscreen=", checks["qt"]["data"]["offscreen"])
+          print("optional statuses:",
+                {key: checks[key]["status"] for key in optional})
+          PY
+          test -z "$(find "$doctor_work" -mindepth 1 -print -quit)"
+          if [ -n "$(git -C "$GITHUB_WORKSPACE" status --porcelain)" ]; then
+            echo "checkout was modified by the isolated run" >&2
+            git -C "$GITHUB_WORKSPACE" status --porcelain >&2
+            exit 1
+          fi
+
+      - name: Render five static scenes with Mesa OpenGL and validate PNGs
+        run: |
+          set -euo pipefail
+          raw_temp="${RUNNER_TEMP:-}"
+          if [ -z "$raw_temp" ] || [ ! -d "$raw_temp" ] || [ -L "$raw_temp" ]; then
+            echo "RUNNER_TEMP must be an existing non-symlink directory" >&2
+            exit 1
+          fi
+          runner_temp="$(cd -- "$raw_temp" && pwd -P)"
+          if [ "$runner_temp" != "${raw_temp%/}" ]; then
+            echo "RUNNER_TEMP must be canonical: $raw_temp vs $runner_temp" >&2
+            exit 1
+          fi
+          if [ -z "${LITE_ISO:-}" ]; then
+            echo "LITE_ISO is required from the previous step" >&2
+            exit 1
+          fi
+          iso="$LITE_ISO"
+          case "$iso" in
+            "$runner_temp"/lite-arm64.*) ;;
+            *) echo "LITE_ISO is outside RUNNER_TEMP: $iso" >&2; exit 1 ;;
+          esac
+          if [ ! -d "$iso" ] || [ -L "$iso" ]; then
+            echo "LITE_ISO is not a safe directory: $iso" >&2
+            exit 1
+          fi
+          if [ -z "${GITHUB_WORKSPACE:-}" ] || [ ! -d "$GITHUB_WORKSPACE" ]; then
+            echo "GITHUB_WORKSPACE is unavailable" >&2
+            exit 1
+          fi
+          workspace="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+          logs="$iso/logs"
+          runtime="$iso/runtime"
+          render_cwd="$iso/render-work"
+          export HOME="$iso/home"
+          export XDG_CONFIG_HOME="$iso/config"
+          export XDG_DATA_HOME="$iso/data"
+          export XDG_STATE_HOME="$iso/state"
+          export XDG_CACHE_HOME="$iso/cache"
+          export XDG_RUNTIME_DIR="$runtime"
+          export XDG_CURRENT_DESKTOP="GNOME"
+          export XDG_SESSION_DESKTOP="GNOME"
+          export DESKTOP_SESSION="gnome"
+          export GSETTINGS_BACKEND="keyfile"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/no-user-bus"
+          export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$runtime/no-system-bus"
+          unset DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE || true
+          export PATH="$HOME/.local/bin:$PATH"
+          unset DISPLAY WAYLAND_DISPLAY PYTHONHOME || true
+          unset PIP_INDEX_URL PIP_EXTRA_INDEX_URL PIP_FIND_LINKS PIP_NO_INDEX || true
+          export PIP_CONFIG_FILE="/dev/null"
+          # Mesa llvmpipe OpenGL through Qt RHI; never Qt Quick software.
+          export QT_QPA_PLATFORM="offscreen"
+          export QT_QUICK_BACKEND="rhi"
+          export QSG_RHI_BACKEND="opengl"
+          export QSG_RENDER_LOOP="basic"
+          export QT_SCALE_FACTOR="1"
+          export LIBGL_ALWAYS_SOFTWARE="1"
+          export PYTHONDONTWRITEBYTECODE="1"
+          export RENDER_OUT="$iso/render"
+          export APP_DIR="$XDG_DATA_HOME/coinpaper-lite"
+          export PYTHONPATH="$APP_DIR"
+          test "$(stat -c '%a' "$runtime")" = "700"
+          test -z "$(find "$runtime" -mindepth 1 -print -quit)"
+          test -x "$iso/venv/bin/python3"
+          test -d "$APP_DIR/coinpaper_lite"
+          test -d "$RENDER_OUT"
+          if [ -n "$(find "$RENDER_OUT" -mindepth 1 -print -quit)" ]; then
+            echo "render output directory is not empty: $RENDER_OUT" >&2
+            exit 1
+          fi
+          test -d "$render_cwd"
+          test -z "$(find "$render_cwd" -mindepth 1 -print -quit)"
+          cd "$render_cwd"
+          cwd="$(pwd -P)"
+          case "$cwd" in
+            "$workspace"|"$workspace"/*)
+              echo "render working directory is inside checkout: $cwd" >&2
+              exit 1
+              ;;
+          esac
+          HTTP_PROXY="http://127.0.0.1:1" HTTPS_PROXY="http://127.0.0.1:1" \
+          http_proxy="http://127.0.0.1:1" https_proxy="http://127.0.0.1:1" \
+          xvfb-run -a "$iso/venv/bin/python3" -B - <<'PY'
+          import hashlib
+          import json
+          import math
+          import os
+          import sys
+          from pathlib import Path
+
+          if os.environ.get("QT_QUICK_BACKEND") != "rhi":
+              raise SystemExit("QT_QUICK_BACKEND must be rhi, not software")
+          if os.environ.get("QSG_RHI_BACKEND") != "opengl":
+              raise SystemExit("QSG_RHI_BACKEND must be opengl")
+          if os.environ.get("LIBGL_ALWAYS_SOFTWARE") != "1":
+              raise SystemExit(
+                  "Mesa software OpenGL (llvmpipe) is expected on the runner")
+          for key in ("QT_QUICK_BACKEND", "QSG_RHI_BACKEND"):
+              if "software" in os.environ.get(key, "").lower():
+                  raise SystemExit(
+                      f"Qt Quick software backend is forbidden: {key}")
+
+          from PySide6.QtCore import Qt
+          from PySide6.QtGui import QImage
+          from coinpaper_lite.render import render_snapshot
+          from coinpaper_lite.settings import find_city
+          import coinpaper_lite
+          import coinpaper_lite.render as render_module
+
+          iso = Path(os.environ["LITE_ISO"]).resolve()
+          app_dir = Path(os.environ["APP_DIR"]).resolve()
+          workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve()
+          cwd = Path.cwd().resolve()
+          runtime_dir = Path(os.environ["XDG_RUNTIME_DIR"]).resolve()
+          assert runtime_dir == (iso / "runtime").resolve(), (
+              runtime_dir, iso)
+          assert (os.stat(runtime_dir).st_mode & 0o777) == 0o700
+          assert not list(runtime_dir.iterdir()), (
+              "isolated runtime must stay empty")
+          assert os.environ.get("DBUS_SESSION_BUS_ADDRESS") == (
+              f"unix:path={runtime_dir}/no-user-bus")
+          assert cwd != workspace and workspace not in cwd.parents, (
+              cwd, workspace)
+          assert not list(cwd.iterdir()), "render workdir must be empty"
+          assert app_dir == (iso / "data" / "coinpaper-lite").resolve(), (
+              app_dir, iso)
+          expected_pkg = (app_dir / "coinpaper_lite").resolve()
+          assert Path(coinpaper_lite.__file__).resolve().parent == expected_pkg, (
+              coinpaper_lite.__file__)
+          module_file = Path(render_module.__file__).resolve()
+          assert module_file.parent == expected_pkg, (module_file, expected_pkg)
+          assert module_file == (expected_pkg / "render.py").resolve(), (
+              module_file)
+          qml = Path(render_module.QML).resolve()
+          core = Path(render_module.CORE).resolve()
+          assert qml == (expected_pkg / "wallpaper.qml").resolve(), qml
+          assert core == (expected_pkg / "core").resolve(), core
+          assert qml.is_file() and qml.is_relative_to(app_dir)
+          assert core.is_dir() and core.is_relative_to(app_dir)
+          assert (core / "Stage.qml").is_file()
+          assert (core / "Aurora.qml").is_file()
+          assert (core / "aurora.frag.qsb").is_file()
+          print("render import/QML/Core paths: OK", module_file, qml, core)
+
+          END = 1720785600
+          STEP = 300
+          COUNT = 288
+          rows = []
+          for index in range(COUNT):
+              start = END - (COUNT - index) * STEP
+              base = 48000.0 + 2400.0 * (index / (COUNT - 1))
+              wave = (
+                  320.0 * math.sin(index / 11.0)
+                  + 90.0 * math.sin(index / 4.3 + 0.7)
+              )
+              close = round(base + wave, 2)
+              opening = 48000.0 if index == 0 else rows[-1][4]
+              low = round(
+                  min(opening, close)
+                  - 18.0 - 9.0 * abs(math.sin(index / 6.0)), 2)
+              high = round(
+                  max(opening, close)
+                  + 18.0 + 9.0 * abs(math.cos(index / 8.0)), 2)
+              volume = round(
+                  12.0 + 6.0 * (0.5 + 0.5 * math.sin(index / 7.0)), 4)
+              rows.append([start, low, high, opening, close, volume])
+          snapshot = {
+              "end": END,
+              "bars": rows,
+              "symbol": "BTC",
+              "period": "24H",
+              "exchange": "Coinbase",
+          }
+          assert len(rows) == COUNT
+          assert rows[-1][0] + STEP == END
+          assert rows[-1][5] > 0
+          city = find_city("Moscow")
+          output_dir = Path(os.environ["RENDER_OUT"])
+          scenes = ("Aurora", "Landscape", "Zen", "Terminal", "Blueprint")
+
+          def aurora_lit_rows(frame):
+              # ARM.3.1: local green/cyan glow above the plot, not a tinted
+              # background. Lite always renders offscreen; no SKIP here.
+              if frame.isNull():
+                  return 0
+              sample = frame.scaled(
+                  96, 54, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+              def tone(x, y):
+                  color = sample.pixelColor(x, y)
+                  return color.green() - color.red()
+
+              lit_rows = 0
+              for y in range(3, 18):
+                  bright = 0
+                  for x in range(34, 80):
+                      value = tone(x, y)
+                      if value > 50 and value - tone(x, y - 3) > 32:
+                          bright += 1
+                  if bright >= 3:
+                      lit_rows += 1
+              return lit_rows
+
+          summary = {}
+          digests = set()
+          for scene in scenes:
+              output = output_dir / f"{scene}.png"
+              result = render_snapshot(
+                  output,
+                  snapshot=snapshot,
+                  city=city,
+                  scene=scene,
+                  symbol="BTC",
+                  period="24H",
+                  width=960,
+                  height=540,
+                  stale_text="STALE DATA",
+                  now_ms=END * 1000,
+                  settle_ms=700,
+              )
+              assert result["displayed"] == scene, result
+              assert (result["width"], result["height"]) == (960, 540), result
+              assert result["stale"] is False, result
+              data = output.read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", (scene, "not a PNG")
+              assert len(data) > 2048, (scene, len(data))
+              assert result["sha256"] == hashlib.sha256(data).hexdigest(), scene
+              assert result["bytes"] == len(data), scene
+              image = QImage(str(output))
+              assert not image.isNull(), scene
+              assert (image.width(), image.height()) == (960, 540), (
+                  scene, image.size())
+              colors = {
+                  image.pixel(x, y)
+                  for x in range(0, 960, 24)
+                  for y in range(0, 540, 18)
+              }
+              assert len(colors) > 6, (scene, len(colors))
+              digests.add(result["sha256"])
+              record = {
+                  "bytes": len(data),
+                  "sha256": result["sha256"],
+                  "colors": len(colors),
+              }
+              if scene == "Aurora":
+                  lit_rows = aurora_lit_rows(image)
+                  if lit_rows < 5:
+                      raise AssertionError(
+                          "Missing green Aurora glow above the plot: "
+                          f"lit_rows={lit_rows}, need >=5 with tone>50 and "
+                          "tone(x,y)-tone(x,y-3)>32 in >=3 points of x=34..79")
+                  record["aurora_lit_rows"] = lit_rows
+              summary[scene] = record
+          assert len(digests) == len(scenes), "scene PNGs must be distinct"
+          assert not list(cwd.iterdir()), "render workdir was modified"
+          print(json.dumps(summary, indent=2, sort_keys=True))
+          PY
+          test -z "$(find "$render_cwd" -mindepth 1 -print -quit)"
+          if [ -n "$(git -C "$GITHUB_WORKSPACE" status --porcelain)" ]; then
+            echo "checkout was modified by the render step" >&2
+            git -C "$GITHUB_WORKSPACE" status --porcelain >&2
+            exit 1
+          fi
